@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>한켠 솔로 크리스마스 · TV 화면</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@400;700&family=Jua&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/common.css">
+  <link rel="stylesheet" href="css/host.css">
+</head>
+<body class="tv locked" data-phase="lobby">
+  <header id="topbar">
+    <div class="brand"><span class="brand-mark">한켠</span> 솔로 크리스마스</div>
+    <div id="sky" aria-hidden="true"></div>
+    <div class="room-chip">방 코드 <b id="chipCode">----</b></div>
+  </header>
+
+  <div id="layout">
+    <main id="main">
+      <!-- 로비 -->
+      <section id="lobbyView">
+        <div class="lobby-left">
+          <p class="lobby-tag">휴대폰 카메라로 QR을 찍어 입대!</p>
+          <div id="qr" class="qr"></div>
+          <div class="code-row"><span class="code-label">방 코드</span><span id="code" class="code">----</span></div>
+          <div id="joinUrl" class="join-url"></div>
+          <div id="localWarn" class="local-warn" hidden></div>
+        </div>
+        <div class="lobby-right">
+          <div id="lobbyArt" class="lobby-art"></div>
+          <h1 class="lobby-title">솔로 크리스마스</h1>
+          <p id="lobbyNote" class="lobby-note"></p>
+          <div id="gameBtns" class="game-btns"></div>
+          <div class="lobby-admin">
+            <button id="editBtn" class="btn btn-line" data-act="ed-open">✏️ 문항·기준 편집</button>
+            <button class="btn btn-line btn-reset" data-act="reset">🔄 참가자 전체 리셋</button>
+            <button class="btn btn-line" data-act="newroom">새 방</button>
+            <button class="btn btn-line" data-act="sound" data-bind="sound">🔊</button>
+            <button class="btn btn-line" data-act="fullscreen">전체 화면</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 게임·시상식 화면 (매번 새로 그림) -->
+      <section id="dynView" hidden></section>
+    </main>
+
+    <!-- 솔로 스티커 보드: 항상 보인다. 이름 옆 −1 / +1 로 관리자가 스티커를 직접 준다. -->
+    <aside id="side">
+      <div class="side-head">
+        <h3 class="side-h">솔로 스티커 보드</h3>
+        <span id="playerCount" class="side-count">0/8</span>
+      </div>
+      <ol id="boardList"></ol>
+      <div id="rankKey" class="rank-key"></div>
+      <div id="controls">
+        <button class="btn btn-primary btn-next" data-act="next"><span id="nextLabel">다음 ▶</span><small>스페이스바</small></button>
+        <div class="ctrl-row">
+          <button class="btn btn-ghost btn-sm" data-act="lobby">↩ 로비로</button>
+          <button class="btn btn-ghost btn-sm" data-act="sound" data-bind="sound">🔊</button>
+          <button class="btn btn-ghost btn-sm" data-act="fullscreen">⛶</button>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <div id="promo" hidden></div>
+  <div id="tvToast" hidden></div>
+  <div id="netBadge" hidden></div>
+  <div id="blocker" hidden></div>
+
+  <!-- 참가자 전체 리셋 확인 창 -->
+  <div id="confirm" hidden>
+    <div class="cf-box" role="alertdialog" aria-labelledby="cfTitle" aria-describedby="cfText">
+      <div class="cf-emoji">🔄</div>
+      <h2 id="cfTitle">참가자 전체 리셋</h2>
+      <p id="cfText" class="cf-text">참가자·스티커·직급·게임 기록이 모두 지워지고<br>모두 처음부터 다시 입장해요.</p>
+      <p id="cfSub" class="cf-sub"></p>
+      <div class="cf-btns">
+        <button id="cfNo" class="btn btn-ghost" data-act="cf-no">취소</button>
+        <button id="cfYes" class="btn btn-primary" data-act="cf-yes">모두 지우고 새로 시작</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 문항·기준 편집 (로비에서만 열림) -->
+  <div id="editor" hidden>
+    <div class="ed-box" role="dialog" aria-label="문항·기준 편집">
+      <div class="ed-head">
+        <h2>✏️ 문항·기준 편집</h2>
+        <span class="ed-gap"></span>
+        <span id="edTabs" class="seg ed-tabs">
+          <button data-act="ed-tab" data-v="check">① 체크리스트</button>
+          <button data-act="ed-tab" data-v="talk">② 토크 카드</button>
+          <button data-act="ed-tab" data-v="bal">③ 밸런스</button>
+          <button data-act="ed-tab" data-v="rules">직급·투표 기준</button>
+        </span>
+      </div>
+      <p id="edHelp" class="ed-help"></p>
+      <p id="edWarn" class="ed-warn" hidden></p>
+      <textarea id="edText" spellcheck="false" autocomplete="off"></textarea>
+      <div id="edRules" class="ed-rules" hidden></div>
+      <div id="edStatus" class="ed-status"></div>
+      <div class="ed-actions">
+        <button class="btn btn-ghost" data-act="ed-reset">기본값으로 되돌리기</button>
+        <span class="ed-gap"></span>
+        <button class="btn btn-ghost" data-act="ed-close">닫기</button>
+        <button class="btn btn-primary" data-act="ed-save">저장</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 관리자 모드 입구: 비밀번호는 config.js 의 adminPassword -->
+  <div id="gate" hidden>
+    <form id="gateForm" class="gate-box" autocomplete="off">
+      <div class="gate-emoji" aria-hidden="true">🔒</div>
+      <h2>관리자 모드</h2>
+      <p>TV에 띄울 진행 화면이에요.<br>비밀번호를 입력해 주세요.</p>
+      <input id="gateInput" type="password" inputmode="numeric" autocomplete="off" maxlength="32" placeholder="비밀번호" aria-label="관리자 비밀번호">
+      <p id="gateErr" class="gate-err" hidden>비밀번호가 달라요. 다시 입력해 주세요.</p>
+      <button class="btn btn-primary">들어가기</button>
+      <a class="gate-back" href="play.html">← 참가자 화면으로</a>
+    </form>
+  </div>
+
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" integrity="sha384-nlUQ8ZqCbvStErob+biJNzSgltf6urV3VGqhfIfzhmg9RXmpeRm76ELw0pYnKlTR" crossorigin="anonymous"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js" integrity="sha384-mZT2gIty7ZDdOGkxfP6joZcYdMW1Jvj9dRlfpTmaJAKKXTqzygtB22k7FLe+KZC1" crossorigin="anonymous"></script>
+  <script src="config.js"></script>
+  <script src="content.js"></script>
+  <script type="module" src="js/gate.js"></script>
+</body>
+</html>

@@ -1,0 +1,129 @@
+/* 한켠 솔로 크리스마스 공통 스타일: 빨강·초록·금색 */
+:root {
+  --walnut: #1f4d3a;
+  --walnut-dark: #173428;
+  --walnut-soft: #63806f;
+  --ivory: #fbf5e9;
+  --ivory-2: #f2e9d6;
+  --ivory-3: #e3d6bb;
+  --paper: #fffdf7;
+  --terra: #c0392b;
+  --terra-dark: #932a1f;
+  --terra-soft: #f7dcd6;
+  --green: #2e7d4f;
+  --green-soft: #dcecdf;
+  --gold: #f0b429;
+  --gold-dark: #a8720a;
+  --gold-soft: #fdeebf;
+  --font-title: 'Jua', 'Noto Sans KR', sans-serif;
+  --font-body: 'Noto Sans KR', system-ui, -apple-system, sans-serif;
+  --font-serif: 'Gowun Batang', 'Noto Serif KR', serif;
+  /* 전구 줄 한 토막(가로로 반복) */
+  --lights: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 240 40'%3E%3Cpath d='M0 5Q60 27 120 5T240 5' fill='none' stroke='%23173428' stroke-width='1.6'/%3E%3Cg fill='%23173428'%3E%3Crect x='27.5' y='12.5' width='5' height='5' rx='1'/%3E%3Crect x='57.5' y='15' width='5' height='5' rx='1'/%3E%3Crect x='87.5' y='12.5' width='5' height='5' rx='1'/%3E%3Crect x='147.5' y='12.5' width='5' height='5' rx='1'/%3E%3Crect x='177.5' y='15' width='5' height='5' rx='1'/%3E%3Crect x='207.5' y='12.5' width='5' height='5' rx='1'/%3E%3C/g%3E%3Cellipse cx='30' cy='24' rx='5' ry='7' fill='%23d8453a'/%3E%3Cellipse cx='60' cy='26.5' rx='5' ry='7' fill='%23f0b429'/%3E%3Cellipse cx='90' cy='24' rx='5' ry='7' fill='%232f9e5e'/%3E%3Cellipse cx='150' cy='24' rx='5' ry='7' fill='%23f0b429'/%3E%3Cellipse cx='180' cy='26.5' rx='5' ry='7' fill='%23d8453a'/%3E%3Cellipse cx='210' cy='24' rx='5' ry='7' fill='%232f9e5e'/%3E%3C/svg%3E");
+  /* 전구 불빛(깜빡이는 겹) */
+  --glow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 240 40'%3E%3Cg opacity='.55'%3E%3Ccircle cx='30' cy='24' r='11' fill='%23ffb3a8'/%3E%3Ccircle cx='90' cy='24' r='11' fill='%23b9ecc9'/%3E%3Ccircle cx='180' cy='26.5' r='11' fill='%23ffb3a8'/%3E%3C/g%3E%3Cg fill='%23fff' opacity='.8'%3E%3Cellipse cx='28.5' cy='22' rx='1.6' ry='2.6'/%3E%3Cellipse cx='88.5' cy='22' rx='1.6' ry='2.6'/%3E%3Cellipse cx='178.5' cy='24.5' rx='1.6' ry='2.6'/%3E%3C/g%3E%3C/svg%3E");
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  background: var(--ivory);
+  color: var(--walnut-dark);
+  font-family: var(--font-body);
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+h1, h2, h3 { font-family: var(--font-title); font-weight: 400; margin: 0; }
+p { margin: 0; }
+button { font: inherit; color: inherit; cursor: pointer; }
+[hidden] { display: none !important; }
+svg.art { display: block; height: 100%; width: auto; max-width: 100%; }
+
+.btn {
+  border: 0;
+  border-radius: 999px;
+  padding: 0.7em 1.4em;
+  font-family: var(--font-title);
+  font-size: 1em;
+  line-height: 1.2;
+  background: var(--ivory-2);
+  color: var(--walnut-dark);
+  transition: transform 0.08s ease, background 0.15s ease, opacity 0.15s ease;
+}
+.btn:active { transform: scale(0.97); }
+.btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.btn small { font-family: var(--font-body); font-size: 0.6em; opacity: 0.8; }
+.btn-primary { background: var(--terra); color: #fff; box-shadow: 0 0.2em 0 var(--terra-dark); }
+.btn-primary:active { box-shadow: 0 0.05em 0 var(--terra-dark); transform: translateY(0.15em); }
+.btn-ghost { background: transparent; box-shadow: inset 0 0 0 2px var(--ivory-3); color: var(--walnut); }
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.25em 0.8em;
+  border-radius: 999px;
+  background: var(--ivory-2);
+  color: var(--walnut-dark);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.chip.ok { background: var(--green); color: #fff; }
+.chip.on { background: var(--green-soft); color: #1f5a37; }
+.chip.dim { opacity: 0.45; }
+
+/* 솔로 스티커: 금테 두른 빨간 딱지 */
+.stk {
+  flex: none; display: grid; place-items: center; width: 1.1em; height: 1.1em; border-radius: 50%;
+  background: var(--terra); box-shadow: inset 0 0 0 0.1em var(--gold); color: #fff;
+  font-style: normal; font-family: var(--font-title);
+}
+.stk::before { content: '솔'; font-size: 0.58em; line-height: 1; }
+.stk-n { display: inline-flex; align-items: center; gap: 0.2em; font-family: var(--font-title); line-height: 1; white-space: nowrap; }
+
+@keyframes pop-in {
+  from { transform: scale(0.92); opacity: 0; }
+  to { transform: scale(1); opacity: 1; }
+}
+@keyframes rise-in {
+  from { transform: translateY(0.8em); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+@keyframes pulse { 50% { transform: scale(1.08); } }
+@keyframes shake { 20%, 60% { transform: translateX(-0.4rem); } 40%, 80% { transform: translateX(0.4rem); } }
+@keyframes stamp-in {
+  0% { transform: rotate(var(--tilt, -12deg)) scale(2.4); opacity: 0; }
+  60% { transform: rotate(var(--tilt, -12deg)) scale(0.92); opacity: 1; }
+  100% { transform: rotate(var(--tilt, -12deg)) scale(1); opacity: 1; }
+}
+@keyframes confetti-fall {
+  from { transform: translate3d(0, -10vh, 0) rotate(var(--r)); }
+  to { transform: translate3d(0, 115vh, 0) rotate(calc(var(--r) + 540deg)); }
+}
+
+/* 눈: 내용 뒤(배경 위)에서 천천히 내린다 */
+#snow { position: fixed; inset: 0; z-index: -1; pointer-events: none; overflow: hidden; }
+#snow i {
+  position: absolute; top: -4vh;
+  width: max(4px, calc(var(--s) * 1.1vmin)); height: max(4px, calc(var(--s) * 1.1vmin));
+  border-radius: 50%; background: #fff;
+  box-shadow: 0 0 0 1px rgba(31, 77, 58, 0.08), 0 1px 4px rgba(31, 77, 58, 0.3);
+  animation: snow-fall linear infinite;
+}
+@keyframes snow-fall { to { transform: translate3d(var(--drift), 110vh, 0); } }
+@keyframes twinkle { 0%, 100% { opacity: 1; } 50% { opacity: 0.15; } }
+/* 산타 썰매: 가끔 왼쪽에서 오른쪽으로 지나간다. 누를 수 없고 아무것도 가리지 않는 자리에만 둔다. */
+#santa { --sw: 11rem; --cycle: 30s; position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.santa-fly { position: absolute; top: 0; bottom: 0; left: calc(-1 * var(--sw)); width: calc(100% + var(--sw)); display: flex; align-items: center; animation: santa-pass var(--cycle) linear 2.5s infinite; }
+.santa-fly svg { flex: none; display: block; width: var(--sw); height: auto; overflow: visible; filter: drop-shadow(0 1px 1px rgba(23, 52, 40, 0.35)); animation: santa-bob 1.3s ease-in-out infinite alternate; }
+@keyframes santa-pass { 0% { transform: translateX(0); } 40%, 100% { transform: translateX(100%); } }
+@keyframes santa-bob { from { transform: translateY(-5%) rotate(-1.5deg); } to { transform: translateY(5%) rotate(1.5deg); } }
+
+/* 승진 연출의 색종이 */
+.confetti { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.confetti i { position: absolute; top: 0; width: 0.9vmin; height: 1.8vmin; min-width: 6px; min-height: 12px; background: var(--c); border-radius: 2px; animation: confetti-fall 2.8s linear infinite; animation-delay: var(--d); }
+
+@media (prefers-reduced-motion: reduce) {
+  #snow, .confetti { display: none; }
+  .santa-fly { animation: none; transform: translateX(62%); }
+  .santa-fly svg { animation: none; }
+}

@@ -1,0 +1,14 @@
+{
+  "name": "hankyeon-solo-xmas-tests",
+  "private": true,
+  "type": "module",
+  "description": "한켠 \"솔로 크리스마스\" 자동 테스트(TV 1 + 휴대폰 여러 대, 실제 PeerJS 연결). 설치된 Google Chrome을 사용합니다.",
+  "scripts": {
+    "test": "node solo.mjs && node layout8.mjs",
+    "test:solo": "node solo.mjs",
+    "test:layout": "node layout8.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "1.49.1"
+  }
+}

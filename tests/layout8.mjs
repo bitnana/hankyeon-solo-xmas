@@ -29,7 +29,7 @@ function tvProblems(page) {
     };
     // 1) 화면 안에 있어야 하는 것
     const screen = { left: 0, top: 0, right: W, bottom: H };
-    for (const el of document.querySelectorAll('#topbar > *:not(#sky), #side, #controls .btn, .promo-box, .cf-box, .ed-box')) if (vis(el)) within(el, screen, '화면 밖');
+    for (const el of document.querySelectorAll('#topbar > *:not(#sky), #side, #controls .btn, .promo-box, .cf-box, .ed-box, .sv-box')) if (vis(el)) within(el, screen, '화면 밖');
     // 2) 본문 칸(#main) 안에 있어야 하는 것
     const view = document.querySelector('#lobbyView:not([hidden]), #dynView:not([hidden])');
     const main = document.querySelector('#main').getBoundingClientRect();
@@ -41,7 +41,7 @@ function tvProblems(page) {
       ['.tk-card p', '.tk-card'], ['.tk-panel *', '.tk-panel'], ['.sum-row > *', '.sum-row'], ['.best-row > *', '.best-row'], ['.best-wait > *', '.best-wait'], ['.best-wait .chip', '.best-wait'],
       ['.collect-items li', '.collect-items'], ['.collect-who .chip', '.collect-side'], ['.deck-card > *', '.deck-card'],
       ['.promo-box > *', '.promo-box'], ['.promo-row > *', '.promo-box'], ['.btn-game > *', '.btn-game'], ['.bg-text > *', '.btn-game'],
-      ['.lobby-left > *', '.lobby-left'], ['.ed-box > *', '.ed-box'], ['.achip > *', '.achip'], ['.rule-row > *', '.rule-group'],
+      ['.lobby-left > *', '.lobby-left'], ['.ed-box > *', '.ed-box'], ['.sv-box > *', '.sv-box'], ['.achip > *', '.achip'], ['.rule-row > *', '.rule-group'],
     ];
     for (const [c, p] of pairs) for (const el of document.querySelectorAll(c)) {
       const box = el.closest(p);
@@ -53,7 +53,7 @@ function tvProblems(page) {
     for (const el of document.querySelectorAll('.bd-name, .bg-text b, .q-title, .bal-mini span, .achip b, .tk-name')) if (vis(el) && el.scrollWidth > el.clientWidth + 1) out.push(`잘린 글자: ${name(el)}`);
     // 5) 겹치면 안 되는 것
     const hit = (a, b) => { const x = a.getBoundingClientRect(); const y = b.getBoundingClientRect(); return x.left < y.right - 1 && y.left < x.right - 1 && x.top < y.bottom - 1 && y.top < x.bottom - 1; };
-    const groups = [['#boardList li', '#rankKey, #controls'], ['.award > *:not(.award-rays), .award-rest span', '#controls'], ['.view-btns > *', '.view-btns > *'], ['.q-head > *', '.q-head > *'], ['.tk-row > *, .tk-result > .achip', '.tk-row > *, .tk-result > .achip'], ['.chk-card > *', '.chk-card > *'], ['.bal-card > *:not(.bal-tag)', '.bal-tag']];
+    const groups = [['#topbar > *:not(#sky)', '#topbar > *:not(#sky)'], ['.sv-box > *', '.sv-box > *'], ['#boardList li', '#rankKey, #controls'], ['.award > *:not(.award-rays), .award-rest span', '#controls'], ['.view-btns > *', '.view-btns > *'], ['.q-head > *', '.q-head > *'], ['.tk-row > *, .tk-result > .achip', '.tk-row > *, .tk-result > .achip'], ['.chk-card > *', '.chk-card > *'], ['.bal-card > *:not(.bal-tag)', '.bal-tag']];
     for (const [a, b] of groups) for (const x of document.querySelectorAll(a)) for (const y of document.querySelectorAll(b)) {
       if (x === y || x.contains(y) || y.contains(x) || !vis(x) || !vis(y)) continue;
       if (hit(x, y)) out.push(`겹침: ${name(x)} × ${name(y)}`);
@@ -137,6 +137,10 @@ try {
   await scene('직급·투표 기준 편집', null, { tvOnly: true });
   await tv.click('[data-act="ed-close"]');
   await scene('로비(8명)', '8p-tv-lobby', { phoneFile: '8p-phone-lobby' });
+  await tv.click('#surveyBtn');
+  await tv.waitForSelector('#survey:not([hidden])');
+  await scene('설문 QR 창', '8p-tv-survey', { tvOnly: true });
+  await tv.keyboard.press('Escape');
 
   step('① 혼자 어디까지 해봤어?');
   await tv.click('[data-act="start-game"][data-v="check"]');

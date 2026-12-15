@@ -1240,7 +1240,12 @@ function newRoom() {
   location.href = location.pathname + '?new=1';
 }
 
+// 설문 QR 창: 화면 위에 창만 띄운다. 게임 상태(G)·타이머·연결은 건드리지 않는다.
+const openSurvey = () => { $('#survey').hidden = false; };
+const closeSurvey = () => { $('#survey').hidden = true; };
+
 document.addEventListener('click', (e) => {
+  if (e.target.id === 'survey') return closeSurvey(); // 창 바깥(어두운 배경)을 누르면 닫는다
   const b = e.target.closest('[data-act]');
   if (!b) return;
   b.blur(); // 버튼에 초점이 남아 스페이스바가 엉뚱한 버튼을 누르지 않게
@@ -1289,12 +1294,16 @@ document.addEventListener('click', (e) => {
       if (confirm('새 방을 만들까요? 지금 방의 참가자·스티커·게임 기록이 모두 지워져요.')) newRoom();
       break;
     case 'newroom-now': newRoom(); break;
+    case 'survey-open': openSurvey(); break;
+    case 'survey-close': closeSurvey(); break;
     default: break;
   }
 });
 
 document.addEventListener('keydown', (e) => {
   if (document.body.classList.contains('locked')) return;
+  // 설문 창이 떠 있을 때는 Esc로 창만 닫는다(스페이스바 등으로 뒤의 게임이 넘어가지 않게)
+  if (!$('#survey').hidden) { if (e.key === 'Escape') closeSurvey(); return; }
   if (!$('#confirm').hidden) { if (e.key === 'Escape') closeConfirm(); return; }
   if (!$('#editor').hidden) { if (e.key === 'Escape') closeEditor(); return; }
   if (e.target.closest('input, textarea, select')) return;

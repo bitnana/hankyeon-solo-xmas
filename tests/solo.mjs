@@ -73,6 +73,86 @@ try {
   await shot(tv, '01-tv-lobby');
   await shot(A, '01-phone-lobby');
 
+  // ───────── 1-2. 설문 QR (TV 전용) ─────────
+  step('1-2. 설문 QR 버튼과 창 (TV 전용)');
+  const SURVEY_URL = 'https://naver.me/xAfS9KxP';
+  const surveyOpen = () => tv.locator('#survey:not([hidden])').count().then((n) => n === 1);
+  /** 설문 버튼이 화면 맨 오른쪽 위에 보이고, 다른 것에 가려지지 않았는지 */
+  const surveyBtn = () => tv.evaluate(() => {
+    const b = document.querySelector('#surveyBtn');
+    const r = b.getBoundingClientRect();
+    const s = getComputedStyle(b);
+    const others = [...document.querySelectorAll('#topbar > *:not(#sky):not(#surveyBtn)')].filter((el) => getComputedStyle(el).visibility !== 'hidden');
+    return {
+      text: b.textContent.trim(),
+      shown: s.visibility !== 'hidden' && s.display !== 'none' && r.width > 0 && r.height > 0,
+      onTop: document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === b,
+      inBar: r.top >= 0 && r.bottom <= document.querySelector('#topbar').getBoundingClientRect().bottom + 1,
+      gapRight: (innerWidth - r.right) / innerWidth,
+      rightmost: others.every((el) => el.getBoundingClientRect().right <= r.left + 1),
+      small: r.width / innerWidth,
+    };
+  });
+  const btnOk = (b) => b.shown && b.onTop && b.inBar && b.rightmost && b.gapRight >= 0 && b.gapRight < 0.03 && b.small < 0.1;
+  const lobbyBtn = await surveyBtn();
+  check('TV 맨 오른쪽 위에 작은 "📝 설문" 버튼(로비)', btnOk(lobbyBtn) && lobbyBtn.text === '📝 설문', JSON.stringify(lobbyBtn));
+  check('휴대폰(참가자) 화면에는 설문 버튼·창이 없다', await A.locator('#surveyBtn, #survey, [data-act="survey-open"]').count() === 0 && !(await A.textContent('body')).includes('설문'));
+  check('설문 창은 처음에는 닫혀 있다', !(await surveyOpen()));
+  await tv.click('#surveyBtn');
+  await tv.waitForSelector('#survey:not([hidden])');
+  const sv = await tv.evaluate(async () => {
+    const img = document.querySelector('.sv-qr');
+    if (!img.complete) await new Promise((r) => { img.onload = r; img.onerror = r; });
+    const r = img.getBoundingClientRect();
+    const box = document.querySelector('.sv-box').getBoundingClientRect();
+    const link = document.querySelector('.sv-link');
+    const lr = link.getBoundingClientRect();
+    let decoded = null;
+    try {
+      if ('BarcodeDetector' in window && (await BarcodeDetector.getSupportedFormats()).includes('qr_code')) {
+        // 화면에 보이는 크기 그대로 그려서 읽어 본다
+        const c = document.createElement('canvas');
+        c.width = Math.round(r.width); c.height = Math.round(r.height);
+        const x = c.getContext('2d');
+        x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
+        x.drawImage(img, 0, 0, c.width, c.height);
+        const found = await new BarcodeDetector({ formats: ['qr_code'] }).detect(c);
+        decoded = found.length ? found[0].rawValue : '';
+      }
+    } catch { decoded = null; }
+    return {
+      title: document.querySelector('#svTitle').textContent.trim(),
+      sub: document.querySelector('#svSub').textContent.trim(),
+      link: link.textContent.trim(),
+      linkBelow: lr.top >= r.bottom - 1,
+      linkSmall: parseFloat(getComputedStyle(link).fontSize) < parseFloat(getComputedStyle(document.querySelector('#svSub')).fontSize),
+      natural: img.naturalWidth,
+      sameOrigin: new URL(img.src).origin === location.origin,
+      src: new URL(img.src).pathname.split('/').slice(-2).join('/'),
+      side: Math.round(r.width), square: Math.abs(r.width - r.height) < 1, ratio: r.height / innerHeight,
+      inScreen: box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight,
+      decoded,
+    };
+  });
+  check('버튼을 누르면 설문 창이 뜬다: 제목 "1분 설문 📝", 부제 "오늘 어떻게 오셨는지 알려 주세요"', sv.title === '1분 설문 📝' && sv.sub === '오늘 어떻게 오셨는지 알려 주세요', `${sv.title} / ${sv.sub}`);
+  check('QR은 저장소에 든 이미지(img/survey-qr.png)로, 외부 서비스를 부르지 않는다', sv.natural === 1230 && sv.sameOrigin && sv.src === 'img/survey-qr.png', `${sv.src} ${sv.natural}px`);
+  check('QR이 크게 보인다(화면 높이의 절반 이상, 정사각형, 화면 안)', sv.ratio >= 0.5 && sv.square && sv.inScreen, `${sv.side}px · 화면 높이의 ${(sv.ratio * 100).toFixed(0)}%`);
+  check('QR 아래 작은 글씨로 설문 링크', sv.link === SURVEY_URL && sv.linkBelow && sv.linkSmall, sv.link);
+  if (sv.decoded === null) console.log('  · QR 읽기 확인은 건너뜀(이 브라우저에 BarcodeDetector 없음)');
+  else check('화면에 보이는 QR을 읽으면 설문 주소가 나온다', sv.decoded === SURVEY_URL, sv.decoded);
+  await shot(tv, '01-tv-survey');
+  await tv.click('.sv-x');
+  check('X 버튼으로 닫힌다', !(await surveyOpen()));
+  await tv.click('#surveyBtn');
+  await tv.mouse.click(40, 40); // 창 바깥(어두운 배경)
+  check('창 바깥을 누르면 닫힌다', !(await surveyOpen()));
+  await tv.click('#surveyBtn');
+  await tv.click('.sv-qr');
+  check('창 안쪽(QR)을 눌러서는 닫히지 않는다', await surveyOpen());
+  await tv.keyboard.press('Escape');
+  check('Esc 키로 닫힌다', !(await surveyOpen()));
+  check('설문 창을 여닫아도 방·참가자는 그대로', await g(() => window.__solo.G.phase) === 'lobby' && await g(() => window.__solo.G.code) === code && await g(() => window.__solo.G.players.filter((p) => p.connected).length) === 5);
+
   // ───────── 2. 관리자: 문항·기준 편집 ─────────
   step('2. 관리자 모드: 문항·직급 기준 편집');
   await tv.click('[data-act="ed-open"]');
@@ -170,12 +250,25 @@ try {
   }
   await tv.waitForFunction(() => Object.keys(window.__solo.G.check.answers).length === 4);
   check('TV에 제출 인원 표시(4/5명)', (await tv.textContent('.q-count')).replace(/\s/g, '').includes('4/5'));
+  // 설문 창을 띄운 채로 휴대폰 응답이 계속 들어오는지 본다
+  const gameBtn = await surveyBtn();
+  check('게임 화면에서도 설문 버튼이 맨 오른쪽 위에 보인다(방 코드와 겹치지 않음)', btnOk(gameBtn), JSON.stringify(gameBtn));
+  await tv.click('#surveyBtn');
+  await tv.waitForSelector('#survey:not([hidden])');
   // 혼밥왕이 체크를 고쳐 다시 보낸다
   await B.click('[data-act="chk-edit"]');
   await B.click('.chk-item[data-i="3"]');
   await B.click('[data-act="chk-send"]');
   await tv.waitForFunction(() => window.__solo.G.check.answers[window.__solo.G.players.find((p) => p.name === '혼밥왕').id].filter(Boolean).length === 4);
   check('제출한 체크를 고쳐서 다시 보낼 수 있다', true);
+  check('설문 창이 떠 있어도 휴대폰 응답이 TV에 들어온다(연결 유지)', await surveyOpen() && await g(() => window.__solo.G.players.filter((p) => p.connected).length) === 5);
+  await tv.keyboard.press('Space');
+  await tv.keyboard.press('Enter');
+  await sleep(300);
+  check('설문 창이 떠 있을 때 스페이스바·Enter로 게임이 넘어가지 않는다', await surveyOpen() && await g(() => window.__solo.G.phase) === 'chk-collect');
+  await shot(tv, '04-tv-check-survey');
+  await tv.keyboard.press('Escape');
+  check('Esc는 설문 창만 닫고 게임은 그대로', !(await surveyOpen()) && await g(() => window.__solo.G.phase) === 'chk-collect' && await g(() => Object.keys(window.__solo.G.check.answers).length) === 4);
   await shot(tv, '04-tv-check-collect');
   await shot(B, '04-phone-check-sent');
   await next();
@@ -489,8 +582,16 @@ try {
   await closePromo();
   await tv.click('[data-act="start-game"][data-v="award"]');
   await waitPhase('award-ready');
+  const awardBtn = await surveyBtn();
+  check('시상식 화면에서도 설문 버튼이 맨 오른쪽 위에 보인다', btnOk(awardBtn), JSON.stringify(awardBtn));
   await next();
+  await waitPhase('award-drum');
+  await tv.click('#surveyBtn'); // 드럼롤 도중 설문 창을 띄운다
+  await tv.waitForSelector('#survey:not([hidden])');
   await waitPhase('award-show');
+  check('설문 창이 떠 있어도 드럼롤 타이머가 흘러 1등이 발표된다', await surveyOpen() && await tv.locator('.award-name').count() === 1);
+  await tv.keyboard.press('Escape');
+  check('설문 창을 닫으면 발표 화면이 그대로 보인다', !(await surveyOpen()) && await g(() => window.__solo.G.phase) === 'award-show');
   await sleep(900);
   const tie = await tv.textContent('.award-name');
   check('동점이면 동점자 모두 공개(공동 1등)', tie.includes('불주먹') && tie.includes('혼밥왕') && (await tv.textContent('.award-label')).includes('공동 1등'), tie);

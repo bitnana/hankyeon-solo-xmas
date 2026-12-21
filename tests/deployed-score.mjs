@@ -47,7 +47,7 @@ try {
   const code = await tv.evaluate(() => window.__solo.G.code);
   const g = (fn, arg) => tv.evaluate(fn, arg);
   const loaded = await tv.evaluate(() => performance.getEntriesByType('resource').map((r) => r.name.split('/').slice(-1)[0]).filter((n) => /^(host|gate)\.js|host\.css/.test(n)));
-  check('관리자 비밀번호(1234)로 입장 · 새 파일(v=score1)을 받음', ADMIN_PASSWORD === '1234' && loaded.some((n) => n === 'host.js?v=score1') && loaded.some((n) => n === 'host.css?v=score1'), `방 코드 ${code} · ${loaded.join(', ')}`);
+  check('관리자 비밀번호(1234)로 입장 · 새 파일(v=score2)을 받음', ADMIN_PASSWORD === '1234' && loaded.some((n) => n === 'host.js?v=score2') && loaded.some((n) => n === 'host.css?v=score2'), `방 코드 ${code} · ${loaded.join(', ')}`);
   const base = await g(() => ({ needs: window.__solo.ranks().map((r) => `${r.emoji}${r.need}`).join(' '), v: window.__solo.G.v, check: window.__solo.itemsOf('check').map((x, i) => `${x}=${window.__solo.checkPts()[i]}`) }));
   check('직급 기준 🌱0 💼20 🎩50 👑100', base.needs === '🌱0 💼20 🎩50 👑100' && flat(await tv.textContent('#rankKey')).replace(/\s/g, '') === '🌱0›💼20›🎩50›👑100점', base.needs);
   const want = { 5: ['혼자 영화관', '혼자 코인노래방', '케이크 1인분 사서 혼자 축하', '생일을 혼자 셀프 축하'], 10: ['고깃집 혼밥', '혼자 놀이공원·전시', '혼술집 (바·포차)', '혼자 당일치기 여행', '크리스마스에 혼자 외출'], 15: ['혼자 1박 이상 여행', '혼자 캠핑', '혼자 뷔페·오마카세'] };

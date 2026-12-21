@@ -37,7 +37,7 @@ TV 키보드: `스페이스`/`→` 다음, `←` 이전 문항, `Enter` 이름 �
 
 휴대폰과 TV는 보통 직접(PeerJS/WebRTC) 연결됩니다. 통신사·와이파이 조합에 따라 직접 연결이 안 되는 휴대폰(2026-12-19 다른 모임에서 일부 iPhone이 "방에 들어가는 중…"에서 멈춤 — PeerJS 기본 중계(TURN) 서버가 없어진 탓)은 **3초 뒤 자동으로 예비 통로**로 붙습니다. 공개 중계 서버(MQTT: broker.emqx.io, broker.hivemq.com)를 거치며, 내용은 휴대폰과 TV만 아는 열쇠로 암호화합니다(`js/relay.js`). 참가자가 따로 할 일은 없고, 화면·기능은 똑같습니다.
 
-- 휴대폰이 예전에 받아 둔 파일을 쓰지 않게, `js/play.js`·`js/host.js`·`js/gate.js`·CSS를 고쳐 배포할 때는 `play.html`·`host.html`·`js/gate.js`에 적힌 `?v=` 값을 함께 올립니다(지금 `v=score1`).
+- 휴대폰이 예전에 받아 둔 파일을 쓰지 않게, `js/play.js`·`js/host.js`·`js/gate.js`·CSS를 고쳐 배포할 때는 `play.html`·`host.html`·`js/gate.js`에 적힌 `?v=` 값을 함께 올립니다(지금 `v=score2`).
 
 ## 테스트
 

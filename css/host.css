@@ -106,7 +106,7 @@ body[data-phase='lobby'] #controls { display: none; }
 .lobby-title { font-size: 3.2rem; line-height: 1.05; color: var(--terra); white-space: nowrap; }
 .lobby-title::before { content: '🎄 '; }
 .lobby-title::after { content: ' 🎄'; }
-.lobby-note { font-family: var(--font-serif); font-size: 1.12rem; color: var(--walnut); }
+.lobby-note { font-family: var(--font-serif); font-size: 1.12rem; color: var(--walnut); word-break: keep-all; }
 .lobby-note b { color: var(--green); }
 .game-btns { width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; margin-top: auto; }
 .btn-game { height: 4.7rem; border-radius: 1.2rem; padding: 0 0.8rem; display: flex; align-items: center; gap: 0.6rem; text-align: left; background: var(--terra); color: #fff; box-shadow: 0 0.28rem 0 var(--terra-dark); min-width: 0; }

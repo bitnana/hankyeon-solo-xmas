@@ -1110,7 +1110,7 @@ function lobbyGameInfo(kind) {
 function renderLobby() {
   const on = connected().length;
   const R0 = ranks();
-  $('#lobbyNote').innerHTML = `모두 <b>🌱 솔로 인턴</b>으로 시작! 솔로력 점수를 쌓으면 승진 · <b>${R0[R0.length - 1].need}점</b>이면 ${R0[R0.length - 1].emoji} 명예회장`;
+  $('#lobbyNote').innerHTML = `모두 <b>🌱 솔로 인턴</b>으로 시작! 점수를 쌓으면 승진 · <b>${R0[R0.length - 1].need}점</b>이면 ${R0[R0.length - 1].emoji} 명예회장`;
   $('#gameBtns').innerHTML = Object.entries(GAMES).map(([k, g]) => `
     <button class="btn btn-game" data-act="start-game" data-v="${k}" ${on ? '' : 'disabled'}>
       <span class="bg-no">${g.no}</span><span class="bg-text"><b>${g.title}</b><small>${lobbyGameInfo(k)}</small></span></button>`).join('')

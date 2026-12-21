@@ -153,6 +153,105 @@ try {
   check('Esc 키로 닫힌다', !(await surveyOpen()));
   check('설문 창을 여닫아도 방·참가자는 그대로', await g(() => window.__solo.G.phase) === 'lobby' && await g(() => window.__solo.G.code) === code && await g(() => window.__solo.G.players.filter((p) => p.connected).length) === 5);
 
+  // ───────── 1-3. next? 버튼 · 2차 안내 · 2차 참여 투표 ─────────
+  step('1-3. "next?" 버튼: 2차 안내 창 · 2차 참여 투표');
+  const NEXT_LINES = ['🍻 2차 안내', '원하는 분만 참여해요!', '2차는 게임 없이, 도란도란 이야기 나누는 시간이에요.', '장소|지금 이 공간, 한켠에서 그대로', '시간|2시간', '공간 이용료|1인 5,000원', '배달 음식|먹고 싶은 걸 시켜서 n분의 1', '음료·술|각자 준비'];
+  const nextOpen = () => tv.evaluate(() => !document.querySelector('#next2').hidden);
+  const nextBtn = await tv.evaluate(() => {
+    const box = (el) => { const r = el.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom, w: r.width, h: r.height }; };
+    const n = document.querySelector('#nextBtn');
+    const s = document.querySelector('#surveyBtn');
+    const nb = box(n);
+    const sb = box(s);
+    const bar = box(document.querySelector('#topbar'));
+    return {
+      text: n.textContent.trim(), left: nb.r <= sb.l, gap: Math.round(sb.l - nb.r), inBar: nb.t >= bar.t && nb.b <= bar.b,
+      hit: document.elementFromPoint(nb.l + nb.w / 2, nb.t + nb.h / 2) === n,
+      font: parseFloat(getComputedStyle(n).fontSize), surveyFont: parseFloat(getComputedStyle(s).fontSize),
+    };
+  });
+  check('설문 버튼 바로 왼쪽에 "next?" 버튼(겹치지 않고, 설문 버튼보다 큰 글자)', nextBtn.text === 'next?' && nextBtn.left && nextBtn.gap >= 4 && nextBtn.gap < 60 && nextBtn.inBar && nextBtn.hit && nextBtn.font > nextBtn.surveyFont, JSON.stringify(nextBtn));
+  check('휴대폰(참가자) 화면에는 next? 버튼이 없다', await A.locator('#nextBtn, #next2, [data-act="next-open"]').count() === 0);
+  await tv.click('#nextBtn');
+  await tv.waitForSelector('#next2:not([hidden])');
+  const nx = await tv.evaluate(() => {
+    const t = (sel) => [...document.querySelectorAll(sel)].map((el) => el.textContent.trim());
+    const px = (sel) => parseFloat(getComputedStyle(document.querySelector(sel)).fontSize);
+    const el = document.querySelector('.nx-box');
+    const box = el.getBoundingClientRect();
+    return {
+      lines: [t('#nxTitle')[0], t('.nx-sub')[0], t('.nx-note')[0], ...[...document.querySelectorAll('.nx-list li')].map((li) => li.querySelector('b').textContent.trim() + '|' + li.querySelector('span').textContent.trim())],
+      font: { h2: px('#nxTitle'), sub: px('.nx-sub'), note: px('.nx-note'), li: px('.nx-list li') },
+      fits: box.top >= 0 && box.bottom <= innerHeight && el.scrollHeight <= el.clientHeight + 1,
+      btns: t('.nx-actions .btn'),
+    };
+  });
+  check('2차 안내 글이 정한 문구 그대로(제목·부제·한 줄 설명·5개 항목)', nx.lines.join('\n') === NEXT_LINES.join('\n'), nx.lines.join(' / '));
+  check('TV에서 멀리서도 읽히는 크기(1920×1080에서 항목 45px 이상), 창이 화면 안에 다 들어온다', nx.font.li >= 45 && nx.font.note >= 38 && nx.font.sub >= 48 && nx.font.h2 >= 70 && nx.fits, JSON.stringify(nx.font));
+  check('창에 "투표 시작" · "결과 보기" 버튼', nx.btns.join('|') === '📱 투표 시작|📊 결과 보기', nx.btns.join(' | '));
+  await shot(tv, '01-tv-next-info');
+  await tv.keyboard.press('Escape');
+  const nc1 = !(await nextOpen());
+  await tv.click('#nextBtn');
+  await tv.mouse.click(20, 600); // 창 바깥(어두운 배경)
+  const nc2 = !(await nextOpen());
+  await tv.click('#nextBtn');
+  await tv.click('#nxClose');
+  const nc3 = !(await nextOpen());
+  check('닫기: Esc · 창 바깥 누르기 · ✕ (설문 창과 같은 방식)', nc1 && nc2 && nc3, `${nc1}/${nc2}/${nc3}`);
+  check('투표를 시작하기 전에는 휴대폰에 2차 화면이 뜨지 않는다', await A.locator('.next2').count() === 0 && await B.locator('.next2').count() === 0);
+
+  await tv.click('#nextBtn');
+  await tv.click('[data-act="next-vote"]');
+  for (const p of phones) await p.page.waitForSelector('.next2', { timeout: 15000 });
+  const pv = await A.evaluate(() => ({
+    h1: document.querySelector('.next2 h1').textContent.trim(), text: document.querySelector('.next2').textContent,
+    btns: [...document.querySelectorAll('.next-choice')].map((b) => b.textContent.trim()), items: document.querySelectorAll('.next-info li').length,
+    noScroll: document.documentElement.scrollHeight <= innerHeight + 1,
+  }));
+  check('투표 시작 → 입장해 있는 휴대폰 5대 모두에 "2차 참여하시겠어요?"', pv.h1 === '2차 참여하시겠어요?' && await g(() => window.__solo.G.next.open));
+  check('휴대폰: 안내 요약("게임 없이 도란도란 이야기" + 5개 항목)과 버튼 2개', pv.text.includes('게임 없이 도란도란 이야기') && pv.text.includes('원하는 분만 참여해요!') && pv.items === 5 && pv.text.includes('1인 5,000원') && pv.text.includes('n분의 1') && pv.btns.join('|') === '참여할게요 🙋|오늘은 여기까지 👋', pv.btns.join(' | '));
+  check('휴대폰 한 화면에 다 들어온다(스크롤 없음)', pv.noScroll);
+  await shot(A, '01-phone-next-vote');
+  const live = await tv.evaluate(() => ({ btn: document.querySelector('#nextBtn').textContent.trim(), status: document.querySelector('.nx-status').textContent.trim(), vote: document.querySelector('[data-act="next-vote"]').textContent.trim() }));
+  check('TV: 투표 중 표시(위쪽 버튼 · 창)', live.btn.includes('투표 중 0/5') && live.status.includes('0/5명') && live.vote.includes('투표 마감'), JSON.stringify(live));
+  await shot(tv, '01-tv-next-voting');
+
+  await tv.click('[data-act="next-view"]');
+  const nres = () => tv.evaluate(() => {
+    const col = (k) => ({ label: document.querySelector(`.nx-col.${k} .nx-label`).textContent.trim(), n: document.querySelector(`.nx-col.${k} .nx-n`).textContent.trim(), names: [...document.querySelectorAll(`.nx-col.${k} .chip`)].map((c) => c.textContent.trim()) });
+    return { yes: col('yes'), no: col('no'), wait: col('wait') };
+  });
+  let nr = await nres();
+  check('결과 보기: 참여 0명 / 불참 0명 / 미응답 5명(이름)', nr.yes.n === '0명' && nr.no.n === '0명' && nr.wait.n === '5명' && nr.wait.names.join() === NAMES.join() && nr.yes.label.includes('참여') && nr.no.label.includes('불참') && nr.wait.label === '미응답', JSON.stringify(nr));
+  await A.click('.next-choice.yes');
+  await A.waitForSelector('.next-choice.yes.picked');
+  await B.click('.next-choice.no');
+  await C.click('.next-choice.yes');
+  await tv.waitForFunction(() => document.querySelector('.nx-col.yes .nx-n').textContent.trim() === '2명' && document.querySelector('.nx-col.no .nx-n').textContent.trim() === '1명');
+  nr = await nres();
+  check('휴대폰에서 고르면 창을 열어 둔 채로 결과가 바로 바뀐다(참여 2 · 불참 1 · 미응답 2, 이름)', nr.yes.names.join() === '불주먹,루돌프' && nr.no.names.join() === '혼밥왕' && nr.wait.names.join() === '민지,산타', JSON.stringify(nr));
+  const picked = await A.evaluate(() => ({ em: document.querySelector('.next-choice.yes em').textContent.trim(), dim: document.querySelector('.next-choice.no').classList.contains('dim'), guide: document.querySelector('.next2 .guide').textContent.trim() }));
+  check('휴대폰: 고른 뒤 내가 고른 답이 보인다', picked.em === '내가 고른 답' && picked.dim && picked.guide.includes('참여할게요'), picked.guide);
+  await shot(A, '01-phone-next-voted');
+  await B.click('.next-choice.yes');
+  await tv.waitForFunction(() => document.querySelector('.nx-col.yes .nx-n').textContent.trim() === '3명');
+  nr = await nres();
+  check('다시 고를 수 있다(혼밥왕: 불참 → 참여)', nr.yes.names.join() === '불주먹,혼밥왕,루돌프' && nr.no.n === '0명', JSON.stringify(nr));
+  await B.click('.next-choice.no');
+  await tv.waitForFunction(() => document.querySelector('.nx-col.no .nx-n').textContent.trim() === '1명');
+  await shot(tv, '01-tv-next-result');
+  await A.reload();
+  await A.waitForSelector('.next-choice.yes.picked', { timeout: 30000 });
+  check('휴대폰을 새로고침해도 투표 화면과 내가 고른 답 그대로', true);
+  await tv.click('[data-act="next-vote"]'); // 투표 마감
+  for (const p of phones) await p.page.waitForSelector('.rank-card', { timeout: 15000 });
+  const closed = { phones: await A.locator('.next2').count() + await D.locator('.next2').count(), status: (await tv.textContent('.nx-status')).trim(), btn: (await tv.textContent('#nextBtn')).trim(), again: (await tv.textContent('[data-act="next-vote"]')).trim() };
+  nr = await nres();
+  check('투표 마감 → 휴대폰은 원래 화면(대기)으로, TV 결과는 그대로 남는다', closed.phones === 0 && closed.status.includes('참여 2명') && closed.status.includes('불참 1명') && closed.btn === 'next?' && closed.again.includes('다시 열기') && nr.yes.names.join() === '불주먹,루돌프' && nr.wait.n === '2명', JSON.stringify(closed));
+  await tv.click('#nxClose');
+  check('next? 창을 여닫고 투표해도 방·참가자·스티커는 그대로', await g(() => window.__solo.G.phase) === 'lobby' && await g(() => window.__solo.G.code) === code && await g(() => window.__solo.G.players.filter((p) => p.connected && p.stickers === 0).length) === 5);
+
   // ───────── 2. 관리자: 문항·기준 편집 ─────────
   step('2. 관리자 모드: 문항·직급 기준 편집');
   await tv.click('[data-act="ed-open"]');
@@ -269,6 +368,17 @@ try {
   await shot(tv, '04-tv-check-survey');
   await tv.keyboard.press('Escape');
   check('Esc는 설문 창만 닫고 게임은 그대로', !(await surveyOpen()) && await g(() => window.__solo.G.phase) === 'chk-collect' && await g(() => Object.keys(window.__solo.G.check.answers).length) === 4);
+  // 게임 도중에 2차 투표를 열었다 닫아도 게임은 그대로 이어진다
+  await tv.click('#nextBtn');
+  await tv.click('[data-act="next-vote"]');
+  await E.waitForSelector('.next2', { timeout: 15000 });
+  await tv.keyboard.press('Space');
+  await sleep(300);
+  check('게임 도중 투표를 열면 휴대폰에 2차 화면이 뜨고, 창이 떠 있는 동안 스페이스바로 게임이 넘어가지 않는다', await g(() => window.__solo.G.phase) === 'chk-collect' && await g(() => window.__solo.G.next.open));
+  await tv.click('[data-act="next-vote"]');
+  await tv.keyboard.press('Escape');
+  await E.waitForSelector('.chk-item', { timeout: 15000 }); // 산타는 아직 체크를 제출하지 않았다
+  check('투표를 마감하면 휴대폰은 하던 게임 화면으로 돌아오고 제출한 체크도 그대로', await B.locator('[data-act="chk-edit"]').count() === 1 && await g(() => Object.keys(window.__solo.G.check.answers).length) === 4 && !(await g(() => window.__solo.G.next.open)));
   await shot(tv, '04-tv-check-collect');
   await shot(B, '04-phone-check-sent');
   await next();
@@ -547,15 +657,30 @@ try {
   await C.reload();
   await C.waitForSelector('.rank-card', { timeout: 30000 });
   check('휴대폰을 새로고침해도 이름을 다시 묻지 않고 스티커가 그대로', (await C.textContent('.rank-name')).includes('루돌프') && (await C.textContent('.rank-stk')).includes(String(beforeReload['루돌프'])));
+  // 예전 버전이 저장해 둔 상태(2차 투표 칸이 없는 저장값)로 열려도 깨지지 않는지 함께 본다
+  const votesBefore = await g(() => JSON.stringify(window.__solo.G.next.votes));
+  await tv.evaluate(() => { const s = JSON.parse(localStorage.getItem('solo-xmas-host-v1')); delete s.next; localStorage.setItem('solo-xmas-host-v1', JSON.stringify(s)); });
   await tv.reload();
   await tv.waitForFunction(() => window.__solo && window.__solo.G.players.filter((p) => p.connected).length === 5, null, { timeout: 60000 });
   check('TV를 새로고침해도 참가자·스티커·방 코드가 그대로이고 휴대폰이 다시 붙는다', JSON.stringify(await stickers()) === JSON.stringify(beforeReload) && await g(() => window.__solo.G.code) === code);
   check('TV를 새로고침해도 고친 문항이 남아 있다', await g(() => window.__solo.itemsOf('check').length) === 12);
+  check('2차 투표 칸이 없는 예전 저장값으로 열려도 정상(투표는 비어 있고 닫힌 상태)', votesBefore !== '{}' && await g(() => JSON.stringify(window.__solo.G.next)) === '{"open":false,"votes":{}}' && (await tv.textContent('#nextBtn')).trim() === 'next?');
+  // 투표를 열어 둔 채 새 게임을 시작하면 자동으로 마감된다
+  await tv.click('#nextBtn');
+  await tv.click('[data-act="next-vote"]');
+  await A.waitForSelector('.next2', { timeout: 15000 });
+  await A.click('.next-choice.yes');
+  await tv.waitForFunction(() => Object.values(window.__solo.G.next.votes).length === 1);
+  check('새로고침 뒤에도 next? 투표가 된다(시작 → 휴대폰에서 고르기 → TV에 도착)', (await tv.textContent('#nextBtn')).includes('투표 중 1/5'));
+  await tv.keyboard.press('Escape');
 
   // ───────── 9. 시상식 ─────────
   step('9. 시상식');
   await tv.click('[data-act="start-game"][data-v="award"]');
   await waitPhase('award-ready');
+  await pWait(A, 'award-ready');
+  await A.waitForFunction(() => !document.querySelector('.next2'), null, { timeout: 15000 });
+  check('투표를 열어 둔 채 새 게임을 시작하면 투표가 자동으로 마감된다(결과는 남음)', !(await g(() => window.__solo.G.next.open)) && await g(() => Object.values(window.__solo.G.next.votes).join()) === 'yes' && (await tv.textContent('#nextBtn')).trim() === 'next?');
   check('시상식 버튼 → 발표 전 화면(1등은 아직 안 보인다)', (await tv.textContent('#dynView')).includes('시상식') && await tv.locator('.award-name').count() === 0);
   await shot(tv, '09-tv-award-ready');
   await next();
@@ -616,6 +741,7 @@ try {
   await tv.click('[data-act="cf-yes"]');
   await tv.waitForFunction(() => window.__solo.G.players.length === 0);
   check('리셋 → 참가자·스티커·게임 기록이 모두 지워진다', await g(() => !window.__solo.G.check && !window.__solo.G.talk && !window.__solo.G.bal && window.__solo.G.phase === 'lobby') && await tv.locator('#boardList li[data-pid]').count() === 0);
+  check('리셋하면 2차 투표 결과도 지워진다', await g(() => JSON.stringify(window.__solo.G.next)) === '{"open":false,"votes":{}}');
   check('방 코드와 고친 문항은 그대로', await g(() => window.__solo.G.code) === code && await g(() => window.__solo.itemsOf('check').length) === 12 && await g(() => window.__solo.G.epoch) !== epoch);
   await A.waitForSelector('#nameForm', { timeout: 20000 });
   await A.waitForSelector('.reset-note');

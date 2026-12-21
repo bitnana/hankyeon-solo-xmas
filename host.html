@@ -8,13 +8,15 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@400;700&family=Jua&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/common.css">
-  <link rel="stylesheet" href="css/host.css">
+  <link rel="stylesheet" href="css/host.css?v=next1">
 </head>
 <body class="tv locked" data-phase="lobby">
   <header id="topbar">
     <div class="brand"><span class="brand-mark">한켠</span> 솔로 크리스마스</div>
     <div id="sky" aria-hidden="true"></div>
     <div class="room-chip">방 코드 <b id="chipCode">----</b></div>
+    <!-- 2차 안내·참여 투표: 설문 버튼 바로 왼쪽 -->
+    <button id="nextBtn" class="btn btn-nextq" data-act="next-open" aria-haspopup="dialog">next?</button>
     <button id="surveyBtn" class="btn btn-survey" data-act="survey-open" aria-haspopup="dialog">📝 설문</button>
   </header>
 
@@ -124,6 +126,14 @@
     </div>
   </div>
 
+  <!-- 2차 안내 창: 위쪽 띠의 "next?" 버튼으로 연다. 닫기 = ✕ · 바깥 누르기 · Esc. 안의 글·버튼은 js/host.js 의 renderNext 가 그린다 -->
+  <div id="next2" hidden>
+    <div class="nx-box" role="dialog" aria-modal="true" aria-labelledby="nxTitle">
+      <button id="nxClose" class="sv-x" data-act="next-close" aria-label="2차 안내 창 닫기" title="닫기 (Esc)">✕</button>
+      <div id="nxBody" class="nx-body"></div>
+    </div>
+  </div>
+
   <!-- 관리자 모드 입구: 비밀번호는 config.js 의 adminPassword -->
   <div id="gate" hidden>
     <form id="gateForm" class="gate-box" autocomplete="off">
@@ -141,6 +151,6 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js" integrity="sha384-mZT2gIty7ZDdOGkxfP6joZcYdMW1Jvj9dRlfpTmaJAKKXTqzygtB22k7FLe+KZC1" crossorigin="anonymous"></script>
   <script src="config.js"></script>
   <script src="content.js"></script>
-  <script type="module" src="js/gate.js"></script>
+  <script type="module" src="js/gate.js?v=next1"></script>
 </body>
 </html>

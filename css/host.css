@@ -357,6 +357,44 @@ body[data-game='award'] #side > :not(#controls) { display: none; }
 /* ── 설문 QR: 위쪽 띠 맨 오른쪽 버튼 → 큰 QR 창 ── */
 .btn-survey { flex: none; font-size: 0.95rem; padding: 0.45em 1em; background: var(--gold); color: var(--walnut-dark); box-shadow: 0 0.16em 0 var(--gold-dark); white-space: nowrap; }
 .btn-survey:focus-visible { outline: 0.2rem solid var(--gold-soft); outline-offset: 0.15rem; }
+
+/* ── 2차 안내("next?" 버튼): 설문 버튼 바로 왼쪽. 눈에 띄게 크고 밝게, 투표 중에는 빨갛게 ── */
+.btn-nextq { flex: none; font-size: 1.3rem; padding: 0.3em 0.95em; background: var(--paper); color: var(--terra-dark); box-shadow: 0 0.14em 0 var(--ivory-3); white-space: nowrap; }
+.btn-nextq:hover { background: #fff; }
+.btn-nextq:focus-visible { outline: 0.2rem solid var(--gold-soft); outline-offset: 0.15rem; }
+.btn-nextq small { font-family: var(--font-body); font-weight: 700; font-size: 0.68em; opacity: 1; margin-left: 0.4em; }
+.btn-nextq.live { background: var(--terra); color: #fff; box-shadow: 0 0.14em 0 var(--terra-dark); }
+.btn-nextq + .btn-survey { margin-left: -1.2rem; }
+/* 2차 안내 창. 설문 창과 같은 높이·닫는 방식. TV에서 멀리서도 읽히게 글자를 크게 */
+#next2 { position: fixed; inset: 0; z-index: 11; background: rgba(23, 30, 26, 0.72); display: grid; place-items: center; }
+.nx-box { position: relative; width: min(64rem, 94vw); max-height: 94vh; overflow: auto; background: var(--ivory); border-radius: 1.8rem; border-top: 0.6rem solid var(--terra); padding: 1.3rem 3.2rem 1.6rem; box-shadow: 0 1.2rem 3rem rgba(0, 0, 0, 0.4); animation: pop-in 0.2s ease; }
+.nx-body { display: flex; flex-direction: column; align-items: center; gap: 0.5rem; text-align: center; }
+.nx-body h2 { font-size: 3.1rem; line-height: 1.2; color: var(--walnut-dark); }
+.nx-sub { font-family: var(--font-title); font-size: 2.2rem; line-height: 1.3; color: var(--terra); }
+.nx-note { font-size: 1.7rem; font-weight: 700; line-height: 1.4; color: var(--walnut); word-break: keep-all; }
+.nx-list { list-style: none; margin: 0.4rem 0 0; padding: 1rem 1.8rem; align-self: stretch; background: var(--paper); border-radius: 1.2rem; display: grid; gap: 0.5rem; text-align: left; }
+.nx-list li { display: grid; grid-template-columns: 9.5rem 1fr; align-items: baseline; gap: 1rem; font-size: 2rem; line-height: 1.3; color: var(--walnut-dark); word-break: keep-all; }
+.nx-list b { font-family: var(--font-title); font-weight: 400; color: var(--terra); }
+.nx-status { margin-top: 0.3rem; font-size: 1.35rem; line-height: 1.4; color: var(--walnut-soft); }
+.nx-status b { color: var(--walnut-dark); }
+.nx-status.live { color: var(--terra-dark); font-weight: 700; }
+.nx-actions { display: flex; justify-content: center; gap: 1rem; }
+.nx-actions .btn { font-size: 1.5rem; padding: 0.6em 1.5em; white-space: nowrap; min-width: 15rem; }
+.nx-stop { background: var(--walnut-dark); color: #fff; box-shadow: 0 0.2em 0 #000; }
+.nx-view { background: var(--green); color: #fff; box-shadow: 0 0.2em 0 var(--walnut-dark); }
+.nx-result { align-self: stretch; display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 1rem; margin-top: 0.4rem; }
+.nx-col { min-width: 0; background: var(--paper); border-radius: 1.2rem; padding: 0.9rem 1rem 1.1rem; display: flex; flex-direction: column; align-items: stretch; gap: 0.7rem; min-height: 17rem; }
+.nx-col.yes { border-top: 0.5rem solid var(--terra); }
+.nx-col.no { border-top: 0.5rem solid var(--walnut); }
+.nx-col.wait { border-top: 0.5rem solid var(--ivory-3); }
+.nx-head { display: flex; align-items: baseline; justify-content: space-between; gap: 0.6rem; padding: 0 0.3rem 0.5rem; border-bottom: 0.12rem dashed var(--ivory-3); }
+.nx-label { font-family: var(--font-title); font-size: 2rem; color: var(--walnut-dark); white-space: nowrap; }
+.nx-n { font-family: var(--font-title); font-size: 1.6rem; line-height: 1; color: var(--walnut); white-space: nowrap; }
+.nx-n b { font-weight: 400; font-size: 2.3em; color: var(--walnut-dark); margin-right: 0.08em; }
+.nx-col.yes .nx-n b { color: var(--terra); }
+.nx-col .chips { justify-content: center; font-size: 1.7rem; }
+.nx-col.many .chips { font-size: 1.3rem; gap: 0.3rem; }
+.nx-none { font-size: 1.2rem; color: var(--walnut-soft); padding-top: 0.6rem; }
 #survey { position: fixed; inset: 0; z-index: 11; background: rgba(23, 30, 26, 0.72); display: grid; place-items: center; }
 .sv-box { position: relative; width: 34rem; max-width: 94vw; background: var(--paper); border-top: 0.6rem solid var(--terra); border-radius: 1.8rem; padding: 1.5rem 2.4rem 1.5rem; display: flex; flex-direction: column; align-items: center; gap: 0.5rem; text-align: center; box-shadow: 0 1.2rem 3rem rgba(0, 0, 0, 0.4); animation: pop-in 0.2s ease; }
 .sv-box h2 { font-size: 2.8rem; line-height: 1.2; color: var(--terra); }

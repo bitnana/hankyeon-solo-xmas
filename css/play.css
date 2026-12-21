@@ -167,6 +167,23 @@ body.phone:not([data-view='form']):not([data-view='lobby']) #santa { display: no
 .bar em { font-style: normal; font-size: 0.75em; background: var(--terra); color: #fff; padding: 0.1em 0.5em; border-radius: 999px; white-space: nowrap; }
 
 /* 시상식 */
+/* 2차 참여 투표("next?"): 진행자가 TV에서 투표를 열면 어느 화면에서든 뜬다 */
+.next2 { width: 100%; gap: 0.7rem; }
+.next2 .big-emoji { font-size: 3.2rem; }
+@media (max-height: 700px) { .next2 .big-emoji { display: none; } .next2 { gap: 0.55rem; } }
+.next-short { color: var(--terra-dark); }
+.next2 .guide { word-break: keep-all; }
+.next-info { list-style: none; margin: 0; padding: 0.8rem 1rem; width: 100%; background: var(--paper); border-radius: 1rem; display: grid; gap: 0.35rem; text-align: left; font-size: 0.95rem; line-height: 1.45; color: var(--walnut-dark); word-break: keep-all; }
+.next-info li { display: grid; grid-template-columns: 5.6em 1fr; gap: 0.4em; }
+.next-info b { color: var(--terra-dark); }
+.next-choice { width: 100%; min-height: 4.4rem; border: 0; border-radius: 1.1rem; padding: 0.6rem 1rem; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.3rem; font-family: var(--font-title); font-size: 1.45rem; color: #fff; transition: transform 0.08s ease, opacity 0.15s ease; }
+.next-choice.yes { background: var(--terra); box-shadow: 0 4px 0 var(--terra-dark); }
+.next-choice.no { background: var(--walnut); box-shadow: 0 4px 0 var(--walnut-dark); }
+.next-choice:active { transform: translateY(2px); }
+.next-choice.dim { opacity: 0.45; }
+.next-choice.picked { outline: 4px solid var(--walnut-dark); outline-offset: 2px; }
+.next-choice.no.picked { outline-color: var(--terra); }
+.next-choice em { font-style: normal; font-family: var(--font-body); font-weight: 700; font-size: 0.8rem; background: rgba(255, 255, 255, 0.92); color: var(--walnut-dark); padding: 0.15em 0.8em; border-radius: 999px; }
 #app h1.winner { font-size: 2.8rem; color: var(--terra); line-height: 1.2; }
 
 /* 승진 알림 */

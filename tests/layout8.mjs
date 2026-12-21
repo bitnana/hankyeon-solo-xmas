@@ -29,7 +29,9 @@ function tvProblems(page) {
     };
     // 1) 화면 안에 있어야 하는 것
     const screen = { left: 0, top: 0, right: W, bottom: H };
-    for (const el of document.querySelectorAll('#topbar > *:not(#sky), #side, #controls .btn, .promo-box, .cf-box, .ed-box, .sv-box')) if (vis(el)) within(el, screen, '화면 밖');
+    for (const el of document.querySelectorAll('#topbar > *:not(#sky), #side, #controls .btn, .promo-box, .cf-box, .ed-box, .sv-box, .nx-box')) if (vis(el)) within(el, screen, '화면 밖');
+    const nxBox = document.querySelector('.nx-box');
+    if (nxBox && vis(nxBox) && nxBox.scrollHeight > nxBox.clientHeight + 1) out.push(`2차 안내 창 안에 스크롤 ${nxBox.scrollHeight}>${nxBox.clientHeight}`);
     // 2) 본문 칸(#main) 안에 있어야 하는 것
     const view = document.querySelector('#lobbyView:not([hidden]), #dynView:not([hidden])');
     const main = document.querySelector('#main').getBoundingClientRect();
@@ -42,6 +44,7 @@ function tvProblems(page) {
       ['.collect-items li', '.collect-items'], ['.collect-who .chip', '.collect-side'], ['.deck-card > *', '.deck-card'],
       ['.promo-box > *', '.promo-box'], ['.promo-row > *', '.promo-box'], ['.btn-game > *', '.btn-game'], ['.bg-text > *', '.btn-game'],
       ['.lobby-left > *', '.lobby-left'], ['.ed-box > *', '.ed-box'], ['.sv-box > *', '.sv-box'], ['.achip > *', '.achip'], ['.rule-row > *', '.rule-group'],
+      ['.nx-body > *', '.nx-box'], ['.nx-list li > *', '.nx-list'], ['.nx-actions .btn', '.nx-box'], ['.nx-col > *', '.nx-col'], ['.nx-head > *', '.nx-col'], ['.nx-col .chip', '.nx-col'],
     ];
     for (const [c, p] of pairs) for (const el of document.querySelectorAll(c)) {
       const box = el.closest(p);
@@ -53,7 +56,7 @@ function tvProblems(page) {
     for (const el of document.querySelectorAll('.bd-name, .bg-text b, .q-title, .bal-mini span, .achip b, .tk-name')) if (vis(el) && el.scrollWidth > el.clientWidth + 1) out.push(`잘린 글자: ${name(el)}`);
     // 5) 겹치면 안 되는 것
     const hit = (a, b) => { const x = a.getBoundingClientRect(); const y = b.getBoundingClientRect(); return x.left < y.right - 1 && y.left < x.right - 1 && x.top < y.bottom - 1 && y.top < x.bottom - 1; };
-    const groups = [['#topbar > *:not(#sky)', '#topbar > *:not(#sky)'], ['.sv-box > *', '.sv-box > *'], ['#boardList li', '#rankKey, #controls'], ['.award > *:not(.award-rays), .award-rest span', '#controls'], ['.view-btns > *', '.view-btns > *'], ['.q-head > *', '.q-head > *'], ['.tk-row > *, .tk-result > .achip', '.tk-row > *, .tk-result > .achip'], ['.chk-card > *', '.chk-card > *'], ['.bal-card > *:not(.bal-tag)', '.bal-tag']];
+    const groups = [['#topbar > *:not(#sky)', '#topbar > *:not(#sky)'], ['.sv-box > *', '.sv-box > *'], ['.nx-body > *', '.nx-body > *'], ['.nx-head > *', '.nx-head > *'], ['.nx-col .chip', '.nx-col .chip'], ['.nx-box > .sv-x', '.nx-body > *'], ['#boardList li', '#rankKey, #controls'], ['.award > *:not(.award-rays), .award-rest span', '#controls'], ['.view-btns > *', '.view-btns > *'], ['.q-head > *', '.q-head > *'], ['.tk-row > *, .tk-result > .achip', '.tk-row > *, .tk-result > .achip'], ['.chk-card > *', '.chk-card > *'], ['.bal-card > *:not(.bal-tag)', '.bal-tag']];
     for (const [a, b] of groups) for (const x of document.querySelectorAll(a)) for (const y of document.querySelectorAll(b)) {
       if (x === y || x.contains(y) || y.contains(x) || !vis(x) || !vis(y)) continue;
       if (hit(x, y)) out.push(`겹침: ${name(x)} × ${name(y)}`);
@@ -73,6 +76,8 @@ function phoneProblems(page) {
       if (r.width === 0 || r.height === 0 || el.closest('svg')) continue;
       if (r.left < -1 || r.right > W + 1) out.push(`가로 밖: ${el.className || el.tagName} "${(el.textContent || '').trim().slice(0, 10)}"`);
     }
+    // 2차 참여 투표 화면은 한 화면에 다 들어와야 한다(버튼을 찾으려고 내리지 않게)
+    if (document.querySelector('.next2') && document.documentElement.scrollHeight > innerHeight + 1) out.push(`2차 투표 화면 세로 스크롤 ${document.documentElement.scrollHeight}>${innerHeight}`);
     for (const el of document.querySelectorAll('#topName, .choice, .chk-item span, .bar-text, .card-text, .rank-name')) if (el.scrollWidth > el.clientWidth + 1 && el.id !== 'topName') out.push(`잘린 글자: ${el.className} "${el.textContent.trim().slice(0, 10)}"`);
     return [...new Set(out)];
   });
@@ -141,6 +146,25 @@ try {
   await tv.waitForSelector('#survey:not([hidden])');
   await scene('설문 QR 창', '8p-tv-survey', { tvOnly: true });
   await tv.keyboard.press('Escape');
+
+  step('next? · 2차 안내 창과 2차 참여 투표');
+  await tv.click('#nextBtn');
+  await tv.waitForSelector('#next2:not([hidden])');
+  await scene('2차 안내 창', '8p-tv-next-info', { tvOnly: true });
+  await tv.click('[data-act="next-vote"]');
+  await phones[0].waitForSelector('.next2');
+  await scene('2차 투표 중(위쪽 버튼에 "투표 중 0/8")', null, { phoneFile: '8p-phone-next-vote' });
+  await tv.click('[data-act="next-view"]');
+  await scene('투표 결과: 8명 모두 미응답', null, { tvOnly: true });
+  for (const p of phones) { await p.waitForSelector('.next2'); await p.click('.next-choice.yes'); }
+  await tv.waitForFunction(() => Object.values(window.__solo.G.next.votes).filter((v) => v === 'yes').length === 8);
+  await scene('투표 결과: 8명 모두 참여(한 칸에 긴 이름 8개)', '8p-tv-next-result-8', { phoneFile: '8p-phone-next-voted' });
+  for (const p of phones.slice(0, 3)) await p.click('.next-choice.no');
+  await tv.waitForFunction(() => Object.values(window.__solo.G.next.votes).filter((v) => v === 'no').length === 3);
+  await scene('투표 결과: 참여 5 · 불참 3', '8p-tv-next-result');
+  await tv.click('[data-act="next-vote"]');
+  await tv.keyboard.press('Escape');
+  await phones[0].waitForSelector('.rank-card');
 
   step('① 혼자 어디까지 해봤어?');
   await tv.click('[data-act="start-game"][data-v="check"]');

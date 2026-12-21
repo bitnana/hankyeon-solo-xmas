@@ -3,6 +3,8 @@
 // 스티커는 자동으로 주지 않는다. 관리자가 보드·게임 화면의 이름 옆 −1 / +1 버튼으로 직접 준다.
 import { CONFIG, $, $$, esc, cleanText, checkItemsText, checkBalanceText, rankIndex, sizeClass, shuffle, peerId, newPeer, keepAwake, letItSnow, flySanta } from './common.js';
 import { ART } from './art.js';
+import { NEXT_INFO } from './next.js';
+import { relayListen, relayOk } from './relay.js';
 
 const DEF = window.SOLO_CONTENT || { check: '', talk: '', balance: '', ranks: [{ emoji: '🌱', title: '솔로 인턴', need: 0 }] };
 const SAVE_KEY = 'solo-xmas-host-v1';
@@ -58,6 +60,7 @@ function freshState(code) {
     bal: null, // { qs, idx, picks: {id: 'a'|'b'}, names, cands: [id], best: {id: 대상 id}, tally, hist: [] }
     award: null, // { until, winners: [id], top }
     started: false, // 게임을 한 번이라도 시작했는지
+    next: { open: false, votes: {} }, // 2차 참여 투표: open = 휴대폰에 투표 화면을 띄우는 중, votes = { 참가자 id: 'yes'|'no' }
   };
 }
 
@@ -81,6 +84,8 @@ const P = (id) => G.players.find((p) => p.id === id);
 const connected = () => G.players.filter((p) => p.connected);
 const gameOf = (phase = G.phase) => ({ chk: 'check', talk: 'talk', bal: 'bal', award: 'award' }[phase.split('-')[0]] || null);
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+/** 2차 참여 투표를 한 사람인지. 투표도 기록이라서, 게임 시작 전 로비에서 잠깐 끊겨도(새로고침 등) 자리를 지우지 않는다. */
+const hasNextVote = (p) => !!(G.next && G.next.votes && G.next.votes[p.id]);
 
 // ───────────────────────── 문항·기준(관리자가 고칠 수 있다) ─────────────────────────
 function loadCustom() {
@@ -232,7 +237,23 @@ function send(p, msg) {
   }
 }
 
+// 예비 통로(js/relay.js): 직접 연결이 안 되는 휴대폰이 공개 중계 서버를 거쳐 들어온다. 방 코드가 바뀌면 다시 연다.
+let relayHost = null;
+let relayCode = '';
+function openRelay() {
+  if (relayCode === G.code && relayHost) return;
+  try {
+    if (relayHost) relayHost.close();
+    relayHost = null;
+    relayCode = G.code;
+    if (relayOk()) relayHost = relayListen(G.code, onConnection);
+  } catch (e) {
+    console.warn('[relay]', e);
+  }
+}
+
 function openPeer(attempt = 0) {
+  openRelay();
   peer = newPeer(peerId(G.code));
   const mine = peer;
   peer.on('open', () => { netOk = true; renderNet(); });
@@ -290,6 +311,7 @@ function onConnection(conn) {
       case 'tpass': if (G.phase === 'talk-speak' && G.talk.speaker === p.id && (p.pass || 0) < PASS_MAX) passSpeaker(); break;
       case 'bpick': onBalPick(p, m); break;
       case 'bbest': onBest(p, m); break;
+      case 'next': onNextVote(p, m); break;
       default: break;
     }
   });
@@ -306,7 +328,7 @@ function dropConn(conn) {
   conns.delete(p.id);
   p.connected = false;
   // 게임을 시작하기 전 로비에서 스티커 없이 나간 사람은 자리를 비운다.
-  if (G.phase === 'lobby' && !G.started && !p.stickers) removePlayer(p);
+  if (G.phase === 'lobby' && !G.started && !p.stickers && !hasNextVote(p)) removePlayer(p);
   sync();
   maybeAutoClose();
 }
@@ -316,6 +338,7 @@ function removePlayer(p) {
   conns.delete(p.id);
   if (c) { c._dead = true; try { c.close(); } catch { /* 무시 */ } }
   G.players = G.players.filter((x) => x !== p);
+  if (G.next && G.next.votes) delete G.next.votes[p.id];
 }
 
 function reject(conn, reason) {
@@ -358,6 +381,73 @@ function openConfirm() {
   $('#cfNo').focus(); // 엔터·스페이스바를 잘못 눌러도 취소가 되게
 }
 const closeConfirm = () => { $('#confirm').hidden = true; };
+
+// ── 2차 안내·참여 투표("next?" 버튼) ──
+// 창은 화면만 덮는다(게임 진행·타이머는 그대로). 투표를 시작하면 참가자 휴대폰에 2차 참여 화면이 뜨고, 마감하면 원래 화면으로 돌아간다.
+let nextView = 'info'; // 창에 보이는 것: 'info' 안내 글 | 'result' 투표 결과
+/** 예전에 저장된 상태에는 next가 없을 수 있어서 여기서 채운다. */
+function nextState() {
+  if (!G.next || typeof G.next !== 'object' || !G.next.votes || typeof G.next.votes !== 'object') G.next = { open: false, votes: {} };
+  return G.next;
+}
+/** 지금 방에 있는 참가자를 참여 · 불참 · 아직 안 고름으로 나눈다. */
+function nextTally() {
+  const v = nextState().votes;
+  return {
+    yes: G.players.filter((p) => v[p.id] === 'yes'),
+    no: G.players.filter((p) => v[p.id] === 'no'),
+    wait: G.players.filter((p) => v[p.id] !== 'yes' && v[p.id] !== 'no'),
+  };
+}
+function openNext() {
+  nextView = 'info';
+  $('#next2').hidden = false;
+  renderNext();
+  $('#nxClose').focus(); // 스페이스바·엔터를 눌러도 창만 닫히게
+}
+const closeNext = () => { $('#next2').hidden = true; };
+function toggleNextVote() {
+  const n = nextState();
+  n.open = !n.open;
+  sync();
+}
+function onNextVote(p, m) {
+  const n = nextState();
+  if (!n.open || (m.v !== 'yes' && m.v !== 'no') || n.votes[p.id] === m.v) return;
+  n.votes[p.id] = m.v;
+  sync();
+}
+function renderNext() {
+  const n = nextState();
+  const t = nextTally();
+  const total = G.players.length;
+  const done = t.yes.length + t.no.length;
+  const btn = $('#nextBtn');
+  const label = n.open ? `next? <small>투표 중 ${done}/${total}</small>` : 'next?';
+  btn.classList.toggle('live', n.open);
+  if (btn._html !== label) { btn._html = label; btn.innerHTML = label; }
+  if ($('#next2').hidden) return;
+  const names = (list) => list.map((p) => chip(p.name, p.connected ? '' : 'dim')).join('') || '<span class="nx-none">아직 없어요</span>';
+  const col = (k, label2, list) => `<div class="nx-col ${k} ${list.length > 4 ? 'many' : ''}"><div class="nx-head"><span class="nx-label">${label2}</span><span class="nx-n"><b>${list.length}</b>명</span></div><div class="chips">${names(list)}</div></div>`;
+  const body = nextView === 'result'
+    ? `<h2 id="nxTitle">🍻 2차 참여 투표 결과</h2>
+      <div class="nx-result">${col('yes', '참여 🙋', t.yes)}${col('no', '불참 👋', t.no)}${col('wait', '미응답', t.wait)}</div>`
+    : `<h2 id="nxTitle">${esc(NEXT_INFO.title)}</h2>
+      <p class="nx-sub">${esc(NEXT_INFO.sub)}</p>
+      <p class="nx-note">${esc(NEXT_INFO.note)}</p>
+      <ul class="nx-list">${NEXT_INFO.items.map(([k, v]) => `<li><b>${esc(k)}</b><span>${esc(v)}</span></li>`).join('')}</ul>`;
+  const status = n.open ? (total ? `📱 휴대폰에서 투표 중 · <b>${done}/${total}명</b>이 골랐어요` : '📱 투표 중 · 아직 입장한 참가자가 없어요')
+    : done ? `투표 마감 · 참여 <b>${t.yes.length}명</b> · 불참 <b>${t.no.length}명</b>`
+      : '<b>투표 시작</b>을 누르면 참가자 휴대폰에 2차 참여 화면이 떠요';
+  const html = `${body}
+    <p class="nx-status ${n.open ? 'live' : ''}">${status}</p>
+    <div class="nx-actions">
+      <button class="btn ${n.open ? 'nx-stop' : 'btn-primary'}" data-act="next-vote">${n.open ? '투표 마감 ⏹' : done ? '📱 투표 다시 열기' : '📱 투표 시작'}</button>
+      <button class="btn nx-view" data-act="next-view">${nextView === 'result' ? '← 안내 보기' : '📊 결과 보기'}</button>
+    </div>`;
+  const el = $('#nxBody');
+  if (el._html !== html) { el._html = html; el.innerHTML = html; }
+}
 
 function onJoin(conn, m) {
   const name = cleanText(m.name, 8);
@@ -413,6 +503,8 @@ function startGame(kind) {
   else if (kind === 'talk') startTalk();
   else if (kind === 'bal') startBal();
   else if (kind === 'award') startAward();
+  // 2차 투표를 열어 둔 채 새 게임을 시작하면 휴대폰이 투표 화면에 묶이지 않게 마감한다
+  if (G.phase !== 'lobby' && G.next && G.next.open) { G.next.open = false; sync(); }
 }
 
 /** 로비로 돌아간다. 하던 게임은 그대로 남아 있어서, 같은 게임을 다시 누르면 이어서 한다. */
@@ -839,7 +931,7 @@ function itemFor(p) {
 
 function stateFor(p) {
   const R = ranks();
-  return {
+  const s = {
     t: 'state',
     code: G.code,
     phase: G.phase,
@@ -848,6 +940,9 @@ function stateFor(p) {
     players: G.players.map((x) => ({ id: x.id, name: x.name, on: x.connected, stickers: x.stickers, rank: x.rank })),
     q: itemFor(p),
   };
+  // 2차 참여 투표가 열려 있는 동안에만 보낸다(휴대폰은 이 값이 있으면 2차 참여 화면을 띄운다).
+  if (G.next && G.next.open) s.next = { my: G.next.votes[p.id] || null };
+  return s;
 }
 
 /** 상태가 바뀔 때마다 부른다: 저장 → TV 다시 그리기 → 참가자에게 전송 */
@@ -1218,6 +1313,7 @@ function render() {
   $('#dynView').hidden = ph === 'lobby';
   if (ph === 'lobby') { renderLobby(); dynKey = ''; } else renderDyn();
   renderBoard();
+  renderNext();
   let label = NEXT_LABEL[ph] || '다음 ▶';
   if (ph === 'chk-reveal' && G.check.idx === G.check.items.length - 1) label = '순위 보기 ▶';
   if (ph === 'talk-deck' && !talkLeft().length) label = '로비로 ▶';
@@ -1246,6 +1342,7 @@ const closeSurvey = () => { $('#survey').hidden = true; };
 
 document.addEventListener('click', (e) => {
   if (e.target.id === 'survey') return closeSurvey(); // 창 바깥(어두운 배경)을 누르면 닫는다
+  if (e.target.id === 'next2') return closeNext(); // 2차 안내 창도 같은 방식으로 닫는다
   const b = e.target.closest('[data-act]');
   if (!b) return;
   b.blur(); // 버튼에 초점이 남아 스페이스바가 엉뚱한 버튼을 누르지 않게
@@ -1296,6 +1393,10 @@ document.addEventListener('click', (e) => {
     case 'newroom-now': newRoom(); break;
     case 'survey-open': openSurvey(); break;
     case 'survey-close': closeSurvey(); break;
+    case 'next-open': openNext(); break;
+    case 'next-close': closeNext(); break;
+    case 'next-vote': toggleNextVote(); break;
+    case 'next-view': nextView = nextView === 'result' ? 'info' : 'result'; renderNext(); break;
     default: break;
   }
 });
@@ -1304,6 +1405,8 @@ document.addEventListener('keydown', (e) => {
   if (document.body.classList.contains('locked')) return;
   // 설문 창이 떠 있을 때는 Esc로 창만 닫는다(스페이스바 등으로 뒤의 게임이 넘어가지 않게)
   if (!$('#survey').hidden) { if (e.key === 'Escape') closeSurvey(); return; }
+  // 2차 안내 창도 같다: Esc = 닫기. 스페이스바로 뒤의 게임이 넘어가지 않게 한다.
+  if (!$('#next2').hidden) { if (e.key === 'Escape') closeNext(); return; }
   if (!$('#confirm').hidden) { if (e.key === 'Escape') closeConfirm(); return; }
   if (!$('#editor').hidden) { if (e.key === 'Escape') closeEditor(); return; }
   if (e.target.closest('input, textarea, select')) return;
@@ -1460,7 +1563,8 @@ function init() {
     G.players.forEach((p) => { p.connected = false; });
     if (G.phase === 'award-drum') G.phase = 'award-ready'; // 두구두구 도중에 새로고침했으면 발표 전으로
     if ((G.phase.startsWith('chk-') && !G.check) || (G.phase.startsWith('talk-') && !G.talk) || (G.phase.startsWith('bal-') && !G.bal) || (G.phase.startsWith('award-') && !G.award)) G.phase = 'lobby';
-    if (G.phase === 'lobby' && !G.started) G.players = G.players.filter((p) => p.stickers);
+    nextState(); // 예전에 저장된 상태에는 2차 투표 칸이 없다
+    if (G.phase === 'lobby' && !G.started) G.players = G.players.filter((p) => p.stickers || hasNextVote(p));
     recalcRanks();
   } else {
     G = freshState(makeCode());

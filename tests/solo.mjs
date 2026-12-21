@@ -84,7 +84,7 @@ try {
 
   // ───────── 1-2. 설문 QR (TV 전용) ─────────
   step('1-2. 설문 QR 버튼과 창 (TV 전용)');
-  const SURVEY_URL = 'https://naver.me/xAfS9KxP';
+  const SURVEY_URL = 'https://naver.me/5ho2oHcm';
   const surveyOpen = () => tv.locator('#survey:not([hidden])').count().then((n) => n === 1);
   /** 설문 버튼이 화면 맨 오른쪽 위에 보이고, 다른 것에 가려지지 않았는지 */
   const surveyBtn = () => tv.evaluate(() => {

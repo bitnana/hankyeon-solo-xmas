@@ -211,7 +211,7 @@ try {
 
   step('다른 기능은 그대로');
   await tv.click('#surveyBtn');
-  check('설문 버튼·창은 그대로 열림', await tv.evaluate(async () => { const img = document.querySelector('.sv-qr'); if (!img.complete) await new Promise((res2) => { img.onload = res2; img.onerror = res2; }); return !document.querySelector('#survey').hidden && img.naturalWidth > 0 && document.querySelector('.sv-link').textContent.trim() === 'https://naver.me/xAfS9KxP'; }));
+  check('설문 버튼·창은 그대로 열림', await tv.evaluate(async () => { const img = document.querySelector('.sv-qr'); if (!img.complete) await new Promise((res2) => { img.onload = res2; img.onerror = res2; }); return !document.querySelector('#survey').hidden && img.naturalWidth > 0 && document.querySelector('.sv-link').textContent.trim() === 'https://naver.me/5ho2oHcm'; }));
   await tv.keyboard.press('Escape');
   check('게임 버튼(①②③ · 시상식)이 그대로 있고 눌림 가능', await tv.locator('.btn-game:not([disabled])').count() === 4);
   await shot(tv, '7-tv-lobby-final');

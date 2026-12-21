@@ -8,7 +8,7 @@ import { ROOT, ADMIN_PASSWORD, sleep } from './lib.mjs';
 
 const SITE = (process.argv[2] || 'https://bitnana.github.io/hankyeon-solo-xmas/').replace(/\/?$/, '/');
 const TAG = process.argv[3] || 'deployed-survey';
-const SURVEY_URL = 'https://naver.me/xAfS9KxP';
+const SURVEY_URL = 'https://naver.me/5ho2oHcm';
 const OUT = path.join(ROOT, 'tests', 'out');
 fs.mkdirSync(OUT, { recursive: true });
 

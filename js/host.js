@@ -1,24 +1,28 @@
 // 한켠 솔로 크리스마스 · TV(관리자) 화면
 // 이 화면이 방(4자리 코드)을 열고, 휴대폰이 PeerJS로 붙는다. 게임 상태는 모두 여기(G)에 있다.
-// 스티커는 자동으로 주지 않는다. 관리자가 보드·게임 화면의 이름 옆 −1 / +1 버튼으로 직접 준다.
-import { CONFIG, $, $$, esc, cleanText, checkItemsText, checkBalanceText, rankIndex, sizeClass, shuffle, peerId, newPeer, keepAwake, letItSnow, flySanta } from './common.js';
+// 솔로력 점수는 자동으로 주지 않는다. 관리자가 순위판·게임 화면의 이름 옆 +5 / +10 / +15 / −5 버튼으로 직접 준다.
+import { CONFIG, $, $$, esc, cleanText, checkItemsText, checkScoredText, checkBalanceText, CHECK_PTS, rankIndex, sizeClass, peerId, newPeer, keepAwake, letItSnow, flySanta } from './common.js';
 import { ART } from './art.js';
 import { NEXT_INFO } from './next.js';
 import { relayListen, relayOk } from './relay.js';
 
 const DEF = window.SOLO_CONTENT || { check: '', talk: '', balance: '', ranks: [{ emoji: '🌱', title: '솔로 인턴', need: 0 }] };
-const SAVE_KEY = 'solo-xmas-host-v1';
-const CONTENT_KEY = 'solo-xmas-content-v1'; // 관리자가 고친 문항·직급 기준(리셋·새 방에도 남는다)
+// v2: 솔로력 점수 100점제(직급 20 / 50 / 100점). v1은 스티커 개수(3 / 6 / 10장)라서 키를 올려 예전 저장값이 새 기준을 덮지 않게 한다.
+const SAVE_KEY = 'solo-xmas-host-v2';
+const OLD_SAVE_KEY = 'solo-xmas-host-v1';
+const CONTENT_KEY = 'solo-xmas-content-v2'; // 관리자가 고친 문항·직급 기준(리셋·새 방에도 남는다)
+const OLD_CONTENT_KEY = 'solo-xmas-content-v1';
 const SAVE_MAX_AGE = 8 * 60 * 60 * 1000;
-const PASS_MAX = 1; // 휴대폰에서 쓸 수 있는 패스 횟수(TV의 패스 버튼은 제한 없음)
+const SCORE_MAX = 999; // 100점(명예회장)을 넘어도 계속 쌓인다
+const ADJ = [-5, 5, 10, 15]; // 관리자 점수 버튼. −5는 잘못 눌렀을 때 정정용
 const DRUM_MS = 3800;
 const PROMO_DELAY = 700; // 잘못 눌렀다가 바로 되돌린 경우 승진 연출이 뜨지 않게 잠깐 기다린다
 
 const KINDS = {
   check: {
     title: '① 혼자 어디까지 해봤어?', unit: '문항', min: 1,
-    check: (t) => checkItemsText(t, 30, 20), def: DEF.check,
-    help: '한 줄에 하나씩 적어요. 한 문항은 <b>30자까지</b>, 최대 20개. 휴대폰에서 해 본 것을 체크하는 목록이에요.',
+    check: (t) => checkScoredText(t, 30, 20), def: DEF.check,
+    help: `한 줄에 하나씩 <b>항목 | 점수</b> 로 적어요. 예) 혼자 캠핑 | 15 · 점수를 안 적으면 ${CHECK_PTS.def}점(${CHECK_PTS.min}~${CHECK_PTS.max}점, ${CHECK_PTS.step}점 단위). 항목은 <b>30자까지</b>, 최대 20개.`,
   },
   talk: {
     title: '② 솔로력 뽐내는 토크', unit: '장', min: 1,
@@ -50,13 +54,13 @@ const newEpoch = () => Date.now().toString(36) + Math.random().toString(36).slic
 
 function freshState(code) {
   return {
-    v: 1, code, nextId: 1,
+    v: 2, code, nextId: 1,
     epoch: newEpoch(), // 휴대폰에 저장된 값과 다르면 그 휴대폰은 옛 기록을 지우고 처음부터 입장한다
     phase: 'lobby',
     sound: true,
-    players: [], // { id, key, name, stickers, rank, connected, pass }
-    check: null, // { items, stage: 'collect'|'reveal'|'done', answers: {id: [bool]}, idx, named: {i: true} }
-    talk: null, // { cards, used: [i], cur, speaker, votes: {id: 'y'|'n'}, result, spoke: {id: n} }
+    players: [], // { id, key, name, score(솔로력 점수), rank, connected }
+    check: null, // { items, pts: [문항별 점수], stage: 'collect'|'reveal'|'done', answers: {id: [bool]}, idx, named: {i: true} }
+    talk: null, // { cards, used: [i], cur, speaker, queue: [지원한 순서대로 id], told: 이 카드로 이야기한 횟수, votes: {id: 'y'|'n'}, result, spoke: {id: n} }
     bal: null, // { qs, idx, picks: {id: 'a'|'b'}, names, cands: [id], best: {id: 대상 id}, tally, hist: [] }
     award: null, // { until, winners: [id], top }
     started: false, // 게임을 한 번이라도 시작했는지
@@ -67,7 +71,26 @@ function freshState(code) {
 function loadSaved() {
   try {
     const s = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null');
-    if (!s || s.v !== 1 || Date.now() - s.savedAt > SAVE_MAX_AGE) return null;
+    if (s && s.v === 2 && Date.now() - s.savedAt <= SAVE_MAX_AGE) return s;
+  } catch { /* 아래에서 예전 저장값을 본다 */ }
+  return loadOldSaved();
+}
+/**
+ * 스티커 개수 시절(v1)에 저장된 방: 방 코드·회차·참가자(이름·열쇠)·2차 투표만 이어받는다.
+ * 그래야 이미 입장한 휴대폰이 그대로 다시 붙는다. 점수는 0점부터, 하던 게임은 비운다.
+ */
+function loadOldSaved() {
+  try {
+    const o = JSON.parse(localStorage.getItem(OLD_SAVE_KEY) || 'null');
+    localStorage.removeItem(OLD_SAVE_KEY);
+    if (!o || o.v !== 1 || !/^\d{4}$/.test(o.code) || !Array.isArray(o.players) || Date.now() - o.savedAt > SAVE_MAX_AGE) return null;
+    const s = freshState(o.code);
+    if (o.epoch) s.epoch = String(o.epoch);
+    s.nextId = Math.max(1, Number(o.nextId) || 1, ...o.players.map((p) => (Number(p.id) || 0) + 1));
+    s.sound = o.sound !== false;
+    s.started = !!o.started;
+    if (o.next && typeof o.next === 'object') s.next = o.next;
+    s.players = o.players.filter((p) => p && p.id && p.key && p.name).map((p) => ({ id: p.id, key: p.key, name: p.name, score: 0, rank: 0, connected: false }));
     return s;
   } catch {
     return null;
@@ -90,23 +113,33 @@ const hasNextVote = (p) => !!(G.next && G.next.votes && G.next.votes[p.id]);
 // ───────────────────────── 문항·기준(관리자가 고칠 수 있다) ─────────────────────────
 function loadCustom() {
   try {
-    const v = JSON.parse(localStorage.getItem(CONTENT_KEY) || '{}');
-    return v && typeof v === 'object' ? v : {};
-  } catch {
-    return {};
-  }
+    const raw = localStorage.getItem(CONTENT_KEY);
+    if (raw) {
+      const v = JSON.parse(raw);
+      return v && typeof v === 'object' ? v : {};
+    }
+    // 예전(v1) 저장값에서는 토크 카드·밸런스 문항·"인정!" 기준만 이어받는다.
+    // 직급 기준(3 / 6 / 10장)과 체크리스트(점수 없는 옛 목록)는 버리고 새 기본값(20 / 50 / 100점, 문항별 점수)을 쓴다.
+    const o = JSON.parse(localStorage.getItem(OLD_CONTENT_KEY) || 'null');
+    if (o && typeof o === 'object') return { talk: o.talk ?? null, bal: o.bal ?? null, talkNeed: o.talkNeed ?? null };
+  } catch { /* 못 읽으면 기본값 */ }
+  return {};
 }
 let custom = loadCustom();
 const saveCustom = () => { try { localStorage.setItem(CONTENT_KEY, JSON.stringify(custom)); } catch { /* 무시 */ } };
+saveCustom(); // 예전 저장값에서 이어받았으면 새 키로 한 번 적어 두고, 예전 키는 지운다
+try { localStorage.removeItem(OLD_CONTENT_KEY); } catch { /* 무시 */ }
 /** 관리자가 고쳐서 저장한 목록. 없거나 쓸 수 없으면 null(기본 목록을 쓴다). */
 const customText = (kind) => (typeof custom[kind] === 'string' && KINDS[kind].check(custom[kind]).items.length >= KINDS[kind].min ? custom[kind] : null);
 const textOf = (kind) => (customText(kind) ?? String(KINDS[kind].def || '')).trim();
 const itemsOf = (kind) => KINDS[kind].check(textOf(kind)).items;
+/** ① 체크리스트 문항별 점수(itemsOf('check')와 같은 순서) */
+const checkPts = () => KINDS.check.check(textOf('check')).pts;
 
 const DEF_NEEDS = DEF.ranks.slice(1).map((r) => r.need);
 const validNeeds = (a) => Array.isArray(a) && a.length === DEF_NEEDS.length
-  && a.every((n, i) => Number.isInteger(n) && n >= 1 && n <= 99 && (i === 0 || n > a[i - 1]));
-/** 직급 목록(필요 스티커 수는 관리자가 고친 값이 있으면 그 값) */
+  && a.every((n, i) => Number.isInteger(n) && n >= 1 && n <= SCORE_MAX && (i === 0 || n > a[i - 1]));
+/** 직급 목록(필요한 솔로력 점수는 관리자가 고친 값이 있으면 그 값) */
 function ranks() {
   const needs = validNeeds(custom.ranks) ? custom.ranks : DEF_NEEDS;
   return DEF.ranks.map((r, i) => ({ ...r, need: i ? needs[i - 1] : 0 }));
@@ -150,7 +183,7 @@ const sfx = {
   fanfare: () => [523, 523, 523, 698, 880, 784, 880, 1047].forEach((f, i) => beep(f, i > 4 ? 0.4 : 0.18, 'triangle', 0.17, i * 0.15)),
 };
 
-// ───────────────────────── 스티커·직급·승진 ─────────────────────────
+// ───────────────────────── 솔로력 점수·직급·승진 ─────────────────────────
 const flash = {}; // 참가자 id → { d: 방금 바뀐 수, at }
 let promoPending = [];
 let promoQueue = [];
@@ -158,16 +191,19 @@ let promoTimer = null;
 let promoHide = null;
 const promoLog = []; // 지금까지의 승진(자동 테스트·점검용)
 
-/** 관리자가 스티커를 준다(+1) / 뺀다(−1). 스티커가 직급 기준을 넘으면 승진 연출이 뜬다. */
+/**
+ * 관리자가 솔로력 점수를 준다(+5 / +10 / +15) / 뺀다(−5). 0점 아래로는 내려가지 않고, 100점을 넘어도 계속 쌓인다.
+ * 점수가 직급 기준을 넘으면 승진 연출이 뜬다.
+ */
 function adjust(id, d) {
   const p = P(id);
-  if (!p || !d) return;
-  const before = p.stickers;
-  p.stickers = Math.max(0, Math.min(99, before + d));
-  if (p.stickers === before) return;
+  if (!p || !Number.isInteger(d) || !d || Math.abs(d) > 100) return;
+  const before = p.score;
+  p.score = Math.max(0, Math.min(SCORE_MAX, before + d));
+  if (p.score === before) return;
   const prev = flash[p.id] && Date.now() - flash[p.id].at < 1500 ? flash[p.id].d : 0;
-  flash[p.id] = { d: prev + (p.stickers - before), at: Date.now() };
-  const r = rankIndex(ranks(), p.stickers);
+  flash[p.id] = { d: prev + (p.score - before), at: Date.now() };
+  const r = rankIndex(ranks(), p.score);
   if (r > p.rank) promoPending.push({ id: p.id, from: p.rank, to: r });
   p.rank = r;
   if (d > 0) sfx.plus(); else sfx.minus();
@@ -226,7 +262,7 @@ function hidePromo() {
 /** 직급 기준이 바뀌면 조용히(연출 없이) 다시 계산한다. */
 function recalcRanks() {
   const R = ranks();
-  for (const p of G.players) p.rank = rankIndex(R, p.stickers);
+  for (const p of G.players) p.rank = rankIndex(R, p.score);
 }
 
 // ───────────────────────── 통신 ─────────────────────────
@@ -308,7 +344,7 @@ function onConnection(conn) {
       case 'pong': break;
       case 'check': onCheck(p, m); break;
       case 'tvote': onTalkVote(p, m); break;
-      case 'tpass': if (G.phase === 'talk-speak' && G.talk.speaker === p.id && (p.pass || 0) < PASS_MAX) passSpeaker(); break;
+      case 'tvol': onVolunteer(p, m); break;
       case 'bpick': onBalPick(p, m); break;
       case 'bbest': onBest(p, m); break;
       case 'next': onNextVote(p, m); break;
@@ -327,8 +363,8 @@ function dropConn(conn) {
   if (!p || conns.get(p.id) !== conn) return;
   conns.delete(p.id);
   p.connected = false;
-  // 게임을 시작하기 전 로비에서 스티커 없이 나간 사람은 자리를 비운다.
-  if (G.phase === 'lobby' && !G.started && !p.stickers && !hasNextVote(p)) removePlayer(p);
+  // 게임을 시작하기 전 로비에서 점수 없이 나간 사람은 자리를 비운다.
+  if (G.phase === 'lobby' && !G.started && !p.score && !hasNextVote(p)) removePlayer(p);
   sync();
   maybeAutoClose();
 }
@@ -339,6 +375,7 @@ function removePlayer(p) {
   if (c) { c._dead = true; try { c.close(); } catch { /* 무시 */ } }
   G.players = G.players.filter((x) => x !== p);
   if (G.next && G.next.votes) delete G.next.votes[p.id];
+  if (G.talk && Array.isArray(G.talk.queue)) G.talk.queue = G.talk.queue.filter((x) => x !== p.id);
 }
 
 function reject(conn, reason) {
@@ -355,7 +392,7 @@ function sendReset(conn) {
 }
 
 /**
- * 참가자 전체 리셋: 참가자·스티커·직급·게임 기록을 모두 비우고 로비로 돌아간다.
+ * 참가자 전체 리셋: 참가자·솔로력 점수·직급·게임 기록을 모두 비우고 로비로 돌아간다.
  * 방 코드(QR)와 관리자가 고친 문항·직급 기준은 그대로 둔다.
  * 연결된 휴대폰은 바로 첫 화면으로 돌아가고, 꺼져 있던 휴대폰은 다시 붙을 때 회차(epoch)가 달라서 처음부터 입장한다.
  */
@@ -376,7 +413,7 @@ function resetAll() {
 
 function openConfirm() {
   const n = G.players.length;
-  $('#cfSub').innerHTML = `${n ? `지금 참가자 <b>${n}명</b>의 스티커와 기록이 사라져요. ` : ''}방 코드 <b>${esc(G.code)}</b>와 QR, 고쳐 둔 문항·직급 기준은 그대로예요.`;
+  $('#cfSub').innerHTML = `${n ? `지금 참가자 <b>${n}명</b>의 점수와 기록이 사라져요. ` : ''}방 코드 <b>${esc(G.code)}</b>와 QR, 고쳐 둔 문항·직급 기준은 그대로예요.`;
   $('#confirm').hidden = false;
   $('#cfNo').focus(); // 엔터·스페이스바를 잘못 눌러도 취소가 되게
 }
@@ -461,17 +498,17 @@ function onJoin(conn, m) {
   if (p) {
     if (!sameName) p.name = name;
   } else if (sameName) {
-    // 같은 이름으로 다시 들어오면(이전 접속이 끊긴 상태일 때) 스티커와 직급을 이어받는다.
+    // 같은 이름으로 다시 들어오면(이전 접속이 끊긴 상태일 때) 점수와 직급을 이어받는다.
     if (sameName.connected) return reject(conn, 'name');
     p = sameName;
     p.key = key;
   } else {
     if (G.players.length >= CONFIG.maxPlayers) {
-      const gone = G.players.find((x) => !x.connected && !x.stickers);
+      const gone = G.players.find((x) => !x.connected && !x.score);
       if (!gone) return reject(conn, 'full');
       removePlayer(gone);
     }
-    p = { id: G.nextId++, key, name, stickers: 0, rank: 0, connected: false, pass: 0 };
+    p = { id: G.nextId++, key, name, score: 0, rank: 0, connected: false };
     G.players.push(p);
     sfx.join();
   }
@@ -513,7 +550,7 @@ function toLobby() {
   const ph = G.phase;
   if (ph === 'lobby') return;
   if (ph.startsWith('talk-') && G.talk) {
-    if (ph === 'talk-result') G.talk.cur = null;
+    if (ph === 'talk-result') { G.talk.cur = null; G.talk.queue = []; }
     G.talk.speaker = null;
     G.talk.votes = {};
     G.talk.result = null;
@@ -546,19 +583,20 @@ function startCheck() {
   const items = itemsOf('check');
   const c = G.check;
   if (c && same(c.items, items)) {
+    c.pts = checkPts(); // 문항은 그대로고 점수만 고쳤으면 체크는 두고 점수만 바꾼다
     // 하던 데서 이어서: 체크 중이면 체크 화면, 결과를 보던 중이면 결과 화면
     if (c.stage === 'done') { c.stage = 'reveal'; c.idx = 0; }
     G.phase = c.stage === 'collect' ? 'chk-collect' : 'chk-reveal';
     return begin();
   }
-  G.check = { items, stage: 'collect', answers: {}, idx: 0, named: {} };
+  G.check = { items, pts: checkPts(), stage: 'collect', answers: {}, idx: 0, named: {} };
   G.phase = 'chk-collect';
   begin();
 }
 
 function redoCheck() {
   if (!confirm('모두의 체크를 지우고 처음부터 다시 체크할까요?')) return;
-  G.check = { items: itemsOf('check'), stage: 'collect', answers: {}, idx: 0, named: {} };
+  G.check = { items: itemsOf('check'), pts: checkPts(), stage: 'collect', answers: {}, idx: 0, named: {} };
   G.phase = 'chk-collect';
   begin();
 }
@@ -576,6 +614,10 @@ const checkSubmitted = () => G.players.filter((p) => G.check.answers[p.id]);
 /** i번 문항을 해 본 사람들 */
 const checkDid = (i) => G.players.filter((p) => (G.check.answers[p.id] || [])[i]);
 const checkTotal = (p) => (G.check.answers[p.id] || []).filter(Boolean).length;
+/** i번 문항의 점수 */
+const checkPt = (i) => (G.check.pts && G.check.pts[i]) || CHECK_PTS.def;
+/** 체크한 문항의 점수 합계(관리자가 준 점수를 맞춰 볼 때 쓰는 참고 값) */
+const checkSum = (p) => (G.check.answers[p.id] || []).reduce((n, on, i) => n + (on ? checkPt(i) : 0), 0);
 
 function closeCheck() {
   if (!checkSubmitted().length) return tvToast('아직 아무도 제출하지 않았어요.');
@@ -607,29 +649,42 @@ function toggleCheckNames() {
 }
 
 // ───────────────────────── ② 솔로력 뽐내는 토크 ─────────────────────────
+// 말하는 사람은 지원자다: 휴대폰의 "🙋 제가 얘기할게요" → TV에 지원한 순서대로 이름 → 관리자가 이름을 눌러 "지금 이야기하는 사람"으로 지정한다.
+const TALK_VOL_PHASES = ['talk-card', 'talk-speak', 'talk-result']; // 휴대폰에서 지원(취소)할 수 있는 단계
+let talkManual = false; // 말로 지원한 사람을 직접 지정하는 목록을 펼쳤는지(TV 화면에서만 쓰는 값)
+
 function startTalk() {
   const cards = itemsOf('talk');
-  if (!G.talk || !same(G.talk.cards, cards)) G.talk = { cards, used: [], cur: null, speaker: null, votes: {}, result: null, spoke: {} };
+  if (!G.talk || !same(G.talk.cards, cards)) G.talk = { cards, used: [], cur: null, speaker: null, queue: [], told: 0, votes: {}, result: null, spoke: {} };
   const t = G.talk;
+  if (!Array.isArray(t.queue)) t.queue = [];
   t.speaker = null;
   t.votes = {};
   t.result = null;
+  talkManual = false;
   G.phase = t.cur === null ? 'talk-deck' : 'talk-card';
   begin();
 }
 
 const talkLeft = () => G.talk.cards.map((_, i) => i).filter((i) => !G.talk.used.includes(i));
+/** 지금 카드에 지원한 사람들(지원한 순서) */
+const talkQueue = () => G.talk.queue.map(P).filter(Boolean);
 /** "인정!" 투표를 할 수 있는 사람: 말한 사람을 뺀, 연결된 참가자 */
 const talkVoters = () => connected().filter((p) => p.id !== G.talk.speaker);
 
+/** 카드 뽑기: 누른 카드를, 누른 카드가 없으면(아무거나 뽑기) 남은 카드 중 하나를 뽑는다. 사람은 여기서 고르지 않는다. */
 function drawCard(i) {
   if (G.phase !== 'talk-deck') return;
   const left = talkLeft();
   if (!left.length) return;
   const pick = left.includes(i) ? i : left[Math.floor(Math.random() * left.length)];
-  G.talk.cur = pick;
-  G.talk.used.push(pick);
-  G.talk.speaker = null;
+  const t = G.talk;
+  t.cur = pick;
+  t.used.push(pick);
+  t.speaker = null;
+  t.queue = [];
+  t.told = 0;
+  talkManual = false;
   G.phase = 'talk-card';
   sfx.card();
   sync();
@@ -642,43 +697,76 @@ function reshuffleTalk() {
   sync();
 }
 
-/** 말할 사람 정하기: 이름을 눌러 지정하거나, 'random'이면 지금까지 가장 적게 말한 사람 중에서 뽑는다. */
-function pickSpeaker(id) {
-  if (G.phase !== 'talk-card') return;
+/** 휴대폰의 "🙋 제가 얘기할게요"(on) / 지원 취소(off). 지금 이야기하는 사람은 지원 목록에 넣지 않는다. */
+function onVolunteer(p, m) {
   const t = G.talk;
-  let p = id === 'random' ? null : P(id);
-  if (id === 'random') {
-    const on = connected();
-    if (!on.length) return tvToast('연결된 참가자가 없어요.');
-    const min = Math.min(...on.map((x) => t.spoke[x.id] || 0));
-    const pool = on.filter((x) => (t.spoke[x.id] || 0) === min);
-    p = pool[Math.floor(Math.random() * pool.length)];
+  if (!t || !TALK_VOL_PHASES.includes(G.phase)) return;
+  const at = t.queue.indexOf(p.id);
+  if (m.on && at < 0 && t.speaker !== p.id) {
+    t.queue.push(p.id);
+    sfx.ok();
+  } else if (!m.on && at >= 0) {
+    t.queue.splice(at, 1);
+  } else {
+    return;
   }
-  if (!p) return;
+  sync();
+}
+
+/** 지금 이야기하는 사람이 이야기를 한 번 마쳤다고 적는다. */
+function talkTold() {
+  const t = G.talk;
+  if (!P(t.speaker)) return;
+  t.spoke[t.speaker] = (t.spoke[t.speaker] || 0) + 1;
+  t.told = (t.told || 0) + 1;
+}
+
+/**
+ * 관리자가 이름을 눌러 "지금 이야기하는 사람"으로 지정한다.
+ * 앞사람이 이야기하는 중에 다음 사람 이름을 누르면, 앞사람은 이야기를 마친 것으로 친다.
+ */
+function pickSpeaker(id) {
+  if (!TALK_VOL_PHASES.includes(G.phase)) return;
+  const t = G.talk;
+  const p = P(id);
+  if (!p || p.id === t.speaker) return;
+  if (!p.connected) return tvToast(`${p.name} 님은 지금 연결이 끊겨 있어요.`);
+  if (G.phase === 'talk-speak') talkTold();
+  t.queue = t.queue.filter((x) => x !== p.id);
   t.speaker = p.id;
   t.votes = {};
   t.result = null;
+  talkManual = false;
   G.phase = 'talk-speak';
   sfx.ok();
   sync();
 }
 
-/** 패스: 이 카드는 말하지 않고 넘어간다(다른 사람을 다시 고른다). */
-function passSpeaker() {
+/** 지정 취소(이름을 잘못 눌렀을 때): 그 사람은 지원 목록 맨 앞으로 돌아간다. */
+function unpickSpeaker() {
   if (G.phase !== 'talk-speak') return;
-  const p = P(G.talk.speaker);
-  if (p) p.pass = (p.pass || 0) + 1;
-  G.talk.speaker = null;
+  const t = G.talk;
+  if (P(t.speaker)) t.queue.unshift(t.speaker);
+  t.speaker = null;
   G.phase = 'talk-card';
-  tvToast(p ? `${p.name} 님 패스!` : '패스!');
   sync();
 }
 
-function unpickSpeaker() {
+/** 이야기 끝(인정 투표 없이): 같은 카드로 다음 지원자를 받는다. */
+function talkDone() {
   if (G.phase !== 'talk-speak') return;
+  talkTold();
   G.talk.speaker = null;
   G.phase = 'talk-card';
   sync();
+}
+
+/** 카드 화면의 "다음": 지원자가 있으면 맨 앞 사람을 지정한다. 없으면, 이미 누가 이야기한 카드일 때만 다음 카드로 간다. */
+function talkCardNext() {
+  const first = talkQueue().find((p) => p.connected);
+  if (first) return pickSpeaker(first.id);
+  if (G.talk.told) return talkNext();
+  return tvToast('아직 지원자가 없어요. 휴대폰의 🙋 버튼을 눌러 주세요.');
 }
 
 function startTalkVote() {
@@ -697,7 +785,7 @@ function onTalkVote(p, m) {
   maybeAutoClose();
 }
 
-/** 지금까지의 "인정!" 수와 기준. 스티커는 주지 않는다(관리자가 결과를 보고 직접 준다). */
+/** 지금까지의 "인정!" 수와 기준. 점수는 주지 않는다(관리자가 결과를 보고 직접 준다). */
 function talkCount() {
   const t = G.talk;
   const ids = new Set([...talkVoters().map((p) => p.id), ...Object.keys(t.votes).map(Number)]);
@@ -713,13 +801,13 @@ function closeTalkVote() {
   clearTimeout(autoTimer);
   const t = G.talk;
   t.result = talkCount();
-  t.spoke[t.speaker] = (t.spoke[t.speaker] || 0) + 1;
+  talkTold();
   G.phase = 'talk-result';
   if (t.result.ok) sfx.reveal(); else sfx.minus();
   sync();
 }
 
-/** 같은 카드로 한 명 더 */
+/** 같은 카드로 다음 사람(지원 목록은 그대로 둔다) */
 function talkAgain() {
   if (G.phase !== 'talk-result') return;
   G.talk.speaker = null;
@@ -729,14 +817,17 @@ function talkAgain() {
   sync();
 }
 
-/** 카드 더미로 돌아간다(다음 카드 뽑기) */
+/** 카드 더미로 돌아간다(다음 카드 뽑기). 지원 목록은 카드마다 새로 받는다. */
 function talkNext() {
   if (!['talk-result', 'talk-card'].includes(G.phase)) return;
   const t = G.talk;
   t.cur = null;
   t.speaker = null;
+  t.queue = [];
+  t.told = 0;
   t.votes = {};
   t.result = null;
+  talkManual = false;
   G.phase = 'talk-deck';
   sync();
 }
@@ -802,7 +893,7 @@ function onBest(p, m) {
   maybeAutoClose();
 }
 
-/** 득표 결과만 보여 준다. 스티커는 주지 않는다(관리자가 결과를 보고 직접 준다). */
+/** 득표 결과만 보여 준다. 점수는 주지 않는다(관리자가 결과를 보고 직접 준다). */
 function closeBest() {
   if (G.phase !== 'bal-best') return;
   clearTimeout(autoTimer);
@@ -852,12 +943,12 @@ function startDrum() {
   sync();
 }
 
-/** 스티커 1등 공개. 동점이면 동점자 모두. */
+/** 솔로력 점수 1등 공개. 동점이면 동점자 모두. */
 function showWinner() {
   if (G.phase !== 'award-drum') return;
-  const top = Math.max(0, ...G.players.map((p) => p.stickers));
+  const top = Math.max(0, ...G.players.map((p) => p.score));
   G.award.top = top;
-  G.award.winners = G.players.filter((p) => p.stickers === top).map((p) => p.id);
+  G.award.winners = G.players.filter((p) => p.score === top).map((p) => p.id);
   G.phase = 'award-show';
   sfx.fanfare();
   sync();
@@ -870,10 +961,10 @@ function hostNext() {
     case 'chk-collect': return closeCheck();
     case 'chk-reveal': return checkMove(1);
     case 'talk-deck': return talkLeft().length ? drawCard() : toLobby();
-    case 'talk-card': return pickSpeaker('random');
+    case 'talk-card': return talkCardNext();
     case 'talk-speak': return startTalkVote();
     case 'talk-vote': return closeTalkVote();
-    case 'talk-result': return talkNext();
+    case 'talk-result': return talkQueue().length ? talkAgain() : talkNext();
     case 'bal-pick': return revealBal();
     case 'bal-show': return startBest();
     case 'bal-best': return closeBest();
@@ -894,17 +985,18 @@ function itemFor(p) {
     if (ph === 'chk-collect') return { items: c.items, mine, nSub: checkSubmitted().length, nAll: G.players.length };
     if (ph === 'chk-reveal') {
       const did = checkDid(c.idx);
-      return { n: c.idx + 1, total: c.items.length, text: c.items[c.idx], did: mine ? !!mine[c.idx] : null, count: did.length, names: c.named[c.idx] ? did.map((x) => x.name) : null };
+      return { n: c.idx + 1, total: c.items.length, text: c.items[c.idx], pt: checkPt(c.idx), did: mine ? !!mine[c.idx] : null, count: did.length, names: c.named[c.idx] ? did.map((x) => x.name) : null };
     }
-    return { mine: mine ? checkTotal(p) : null, total: c.items.length };
+    return { mine: mine ? checkTotal(p) : null, total: c.items.length, sum: mine ? checkSum(p) : 0 };
   }
   if (ph.startsWith('talk-')) {
     const t = G.talk;
     const base = { text: t.cur === null ? '' : t.cards[t.cur], left: talkLeft().length, total: t.cards.length };
-    if (ph === 'talk-deck' || ph === 'talk-card') return base;
-    const me = t.speaker === p.id;
-    Object.assign(base, { speaker: nm(t.speaker), isSpeaker: me });
-    if (ph === 'talk-speak') return Object.assign(base, { canPass: me && (p.pass || 0) < PASS_MAX });
+    if (ph === 'talk-deck') return base;
+    // vol: 내가 몇 번째 지원자인지(지원하지 않았으면 0), nVol: 지금 지원자 수
+    const queue = talkQueue();
+    Object.assign(base, { vol: queue.findIndex((x) => x.id === p.id) + 1, nVol: queue.length, speaker: nm(t.speaker), isSpeaker: t.speaker === p.id });
+    if (ph === 'talk-card' || ph === 'talk-speak') return base;
     if (ph === 'talk-vote') return Object.assign(base, { my: t.votes[p.id] || null });
     return Object.assign(base, { yes: t.result.yes, n: t.result.n, need: t.result.need, ok: t.result.ok });
   }
@@ -935,9 +1027,9 @@ function stateFor(p) {
     t: 'state',
     code: G.code,
     phase: G.phase,
-    you: { id: p.id, name: p.name, stickers: p.stickers, rank: p.rank },
+    you: { id: p.id, name: p.name, score: p.score, rank: p.rank },
     ranks: R,
-    players: G.players.map((x) => ({ id: x.id, name: x.name, on: x.connected, stickers: x.stickers, rank: x.rank })),
+    players: G.players.map((x) => ({ id: x.id, name: x.name, on: x.connected, score: x.score, rank: x.rank })),
     q: itemFor(p),
   };
   // 2차 참여 투표가 열려 있는 동안에만 보낸다(휴대폰은 이 값이 있으면 2차 참여 화면을 띄운다).
@@ -982,12 +1074,14 @@ function renderLobbyStatic() {
   if (local) $('#localWarn').textContent = '⚠️ 지금 주소(localhost)는 이 컴퓨터에서만 열려요. 휴대폰으로 들어오려면 GitHub Pages 주소로 이 페이지를 여세요.';
 }
 
-const stk = (n) => `<span class="stk-n"><i class="stk" aria-hidden="true"></i>${n}</span>`;
-/** 이름 + 스티커 수 + 관리자용 −1 / +1 버튼. 게임 화면 어디서든 바로 스티커를 줄 수 있다. */
-function adjChip(p, cls = '') {
-  return `<span class="achip ${cls} ${p.connected ? '' : 'off'}" data-pid="${p.id}"><b>${esc(p.name)}</b>${stk(p.stickers)}`
-    + `<button class="adj minus" data-act="adj" data-id="${p.id}" data-d="-1" aria-label="${esc(p.name)} 스티커 하나 빼기">−1</button>`
-    + `<button class="adj plus" data-act="adj" data-id="${p.id}" data-d="1" aria-label="${esc(p.name)} 스티커 하나 주기">+1</button></span>`;
+/** 솔로력 점수 표시: 빨간 '솔' 딱지 + 숫자 + 점 */
+const stk = (n) => `<span class="stk-n"><i class="stk" aria-hidden="true"></i><span>${n}<small>점</small></span></span>`;
+const adjBtn = (p, d, rec) => `<button class="adj ${d > 0 ? 'plus' : 'minus'}${rec ? ' rec' : ''}" data-act="adj" data-id="${p.id}" data-d="${d}" aria-label="${esc(p.name)} 솔로력 ${Math.abs(d)}점 ${d > 0 ? '주기' : '빼기'}">${d > 0 ? '+' : '−'}${Math.abs(d)}</button>`;
+/** 관리자 점수 버튼 묶음. ds: 보여 줄 버튼(기본 −5 / +5 / +10 / +15), rec: 이 화면에서 줄 점수(금테로 강조) */
+const adjBtns = (p, ds = ADJ, rec = 0) => ds.map((d) => adjBtn(p, d, d === rec)).join('');
+/** 이름 + 솔로력 점수 + 관리자용 점수 버튼. 게임 화면에서도 바로 점수를 줄 수 있다(순위판에는 네 버튼이 늘 있다). */
+function adjChip(p, cls = '', ds = ADJ, rec = 0) {
+  return `<span class="achip ${cls} ${p.connected ? '' : 'off'}" data-pid="${p.id}"><b>${esc(p.name)}</b>${stk(p.score)}${adjBtns(p, ds, rec)}</span>`;
 }
 const chip = (name, cls = '') => `<span class="chip ${cls}">${esc(name)}</span>`;
 
@@ -1010,12 +1104,13 @@ function lobbyGameInfo(kind) {
     if (!b || !same(b.qs, itemsOf('bal'))) return `문항 ${n}개`;
     return b.idx >= b.qs.length ? '완료 ✓ · 처음부터 다시' : b.idx ? `${b.idx}/${b.qs.length} 문항 진행` : `문항 ${n}개`;
   }
-  return '스티커 1등 발표';
+  return '솔로력 1등 발표';
 }
 
 function renderLobby() {
   const on = connected().length;
-  $('#lobbyNote').innerHTML = '모두 <b>🌱 솔로 인턴</b>으로 시작! 솔로 스티커를 모으면 승진합니다.';
+  const R0 = ranks();
+  $('#lobbyNote').innerHTML = `모두 <b>🌱 솔로 인턴</b>으로 시작! 솔로력 점수를 쌓으면 승진 · <b>${R0[R0.length - 1].need}점</b>이면 ${R0[R0.length - 1].emoji} 명예회장`;
   $('#gameBtns').innerHTML = Object.entries(GAMES).map(([k, g]) => `
     <button class="btn btn-game" data-act="start-game" data-v="${k}" ${on ? '' : 'disabled'}>
       <span class="bg-no">${g.no}</span><span class="bg-text"><b>${g.title}</b><small>${lobbyGameInfo(k)}</small></span></button>`).join('')
@@ -1026,25 +1121,31 @@ function renderLobby() {
   $('#editBtn').innerHTML = `✏️ 문항·기준 편집${edited ? ' <small>직접 고침</small>' : ''}`;
 }
 
-/** 스티커 보드: 스티커 많은 순. 순서가 바뀌면 자리가 스르륵 바뀐다. */
+/** "부장까지 12점"처럼 짧게 쓰는 직급 이름(앞의 '솔로'는 뗀다) */
+const shortTitle = (r) => String(r.title).replace(/^솔로\s*/, '');
+
+/** 솔로력 순위판: 점수 높은 순. 사람마다 직급 · 다음 직급까지 남은 점수 · 진행 바 · 점수 버튼. 순서가 바뀌면 자리가 스르륵 바뀐다. */
 function renderBoard() {
   const box = $('#boardList');
   const R = ranks();
   const before = new Map($$('li[data-pid]', box).map((el) => [el.dataset.pid, el.getBoundingClientRect().top]));
-  const list = [...G.players].sort((a, b) => b.stickers - a.stickers || a.id - b.id);
-  const top = Math.max(0, ...G.players.map((p) => p.stickers));
+  const list = [...G.players].sort((a, b) => b.score - a.score || a.id - b.id);
+  const top = Math.max(0, ...G.players.map((p) => p.score));
   const lobby = G.phase === 'lobby';
   const html = list.map((p) => {
     const r = R[p.rank] || R[0];
     const next = R[p.rank + 1];
     const f = flash[p.id] && Date.now() - flash[p.id].at < 2200 ? flash[p.id].d : 0;
-    return `<li data-pid="${p.id}" class="${p.connected ? '' : 'off'} ${top > 0 && p.stickers === top ? 'lead' : ''} r${p.rank}">
+    const pct = next ? Math.max(0, Math.min(100, Math.round(((p.score - r.need) / (next.need - r.need)) * 100))) : 100;
+    const goal = !p.connected ? ' · 끊김' : next ? ` <i>· ${esc(shortTitle(next))}까지 ${next.need - p.score}점</i>` : ' <i>· 최고 직급 👏</i>';
+    return `<li data-pid="${p.id}" class="${p.connected ? '' : 'off'} ${top > 0 && p.score === top ? 'lead' : ''} r${p.rank}">
       <span class="bd-emoji" title="${esc(r.title)}">${r.emoji}</span>
-      <span class="bd-who"><b class="bd-name">${esc(p.name)}</b>
-        <small class="bd-rank">${esc(r.title)}${p.connected ? '' : ' · 끊김'}${next ? ` <i>· 승진까지 ${next.need - p.stickers}장</i>` : ''}</small></span>
+      <b class="bd-name">${esc(p.name)}</b>
+      <span class="bd-n">${stk(p.score)}</span>
+      <small class="bd-rank">${esc(r.title)}${goal}</small>
+      <span class="bd-adj">${adjBtns(p)}</span>
+      <span class="bd-bar ${next ? '' : 'max'}" aria-hidden="true"><i style="width:${pct}%"></i></span>
       ${f ? `<span class="bd-gain ${f > 0 ? 'up' : 'down'}">${f > 0 ? '+' : ''}${f}</span>` : ''}
-      <span class="bd-n">${stk(p.stickers)}</span>
-      <span class="bd-adj"><button class="adj minus" data-act="adj" data-id="${p.id}" data-d="-1" aria-label="${esc(p.name)} 스티커 하나 빼기">−1</button><button class="adj plus" data-act="adj" data-id="${p.id}" data-d="1" aria-label="${esc(p.name)} 스티커 하나 주기">+1</button></span>
       ${lobby ? `<button class="bd-kick" data-act="kick" data-id="${p.id}" title="내보내기" aria-label="${esc(p.name)} 내보내기">✕</button>` : ''}
     </li>`;
   }).join('') || '<li class="bd-empty">아직 아무도 없어요.<br>QR을 찍고 들어와 주세요 🎅</li>';
@@ -1059,13 +1160,19 @@ function renderBoard() {
     }
   }
   $('#playerCount').textContent = `${G.players.length}/${CONFIG.maxPlayers}명`;
-  $('#rankKey').innerHTML = R.map((r) => `<span><b>${r.emoji}</b>${r.need}</span>`).join('<i>›</i>');
+  $('#rankKey').innerHTML = R.map((r) => `<span><b>${r.emoji}</b>${r.need}</span>`).join('<i>›</i>') + '<i>점</i>';
 }
 
-function qHead(label, title, count = '') {
-  return `<div class="q-head"><span class="q-no">${label}</span><span class="q-title">${title}</span>${count ? `<span class="q-count">${count}</span>` : ''}</div>`;
+function qHead(label, title, count = '', cls = '') {
+  return `<div class="q-head"><span class="q-no">${label}</span><span class="q-title">${title}</span>${count ? `<span class="q-count ${cls}">${count}</span>` : ''}</div>`;
 }
-const adjHint = '<p class="adj-hint">스티커는 진행자가 이름 옆 <b>+1</b> 로 줍니다</p>';
+// 점수 기준(게임 화면 아래 한 줄). 점수는 진행자가 이름 옆 버튼으로 준다.
+const HINT = {
+  check: (pt) => `<p class="adj-hint">해 본 사람에게 이름 옆 <b>+${pt}</b> · 잘못 눌렀으면 <b>−5</b></p>`,
+  sum: '<p class="adj-hint">① 문항마다 <b>5 · 10 · 15점</b> · 막대의 점수는 체크한 문항 합계(참고)</p>',
+  talk: '<p class="adj-hint">② 썰 하나 이야기하면 <b>+10</b> · 다 같이 “인정!”이면 <b>+10</b> 더</p>',
+  bal: '<p class="adj-hint">③ 그 판 베스트 답변 <b>+10</b></p>',
+};
 
 function viewCheckCollect() {
   const c = G.check;
@@ -1090,32 +1197,32 @@ function viewCheckReveal() {
   const did = checkDid(i);
   const nSub = checkSubmitted().length;
   const named = !!c.named[i];
-  return `${qHead(`문항 ${i + 1}/${c.items.length}`, '① 혼자 어디까지 해봤어?')}
+  const pt = checkPt(i);
+  return `${qHead(`문항 ${i + 1}/${c.items.length}`, '① 혼자 어디까지 해봤어?', `해 봤다면 <b>+${pt}점</b>`, 'pt')}
     <div class="chk-card enter">
       <p class="chk-text ${sizeClass(c.items[i], [[10, 'xl'], [18, 'lg'], [99, 'md']])}">${esc(c.items[i])}</p>
       <div class="chk-count"><span>해 본 사람</span><b>${did.length}</b><span>명 <small>/ ${nSub}명 제출</small></span></div>
       <div class="chk-names ${named ? 'shown' : ''}">${named
-    ? (did.length ? did.map((p) => adjChip(p)).join('') : '<span class="none">아무도 없어요… 전설의 난도 🫡</span>')
+    ? (did.length ? did.map((p) => adjChip(p, '', [-5, pt], pt)).join('') : '<span class="none">아무도 없어요… 전설의 난도 🫡</span>')
     : `<button class="btn btn-names" data-act="chk-names" ${did.length ? '' : 'disabled'}>🙋 이름 공개 <small>Enter</small></button>`}</div>
     </div>
     <div class="view-btns">
       <button class="btn btn-ghost" data-act="chk-prev" ${i ? '' : 'disabled'}>◀ 이전</button>
-      ${named ? `<button class="btn btn-ghost" data-act="chk-names">이름 가리기</button>${adjHint}` : '<span class="vb-gap"></span>'}
+      ${named ? `<button class="btn btn-ghost" data-act="chk-names">이름 가리기</button>${HINT.check(pt)}` : '<span class="vb-gap"></span>'}
       <button class="btn btn-ghost" data-act="chk-redo">🔄 처음부터 다시 체크</button>
     </div>`;
 }
 
 function viewCheckSum() {
-  const c = G.check;
-  const rows = checkSubmitted().map((p) => ({ p, n: checkTotal(p) })).sort((a, b) => b.n - a.n || a.p.id - b.p.id);
-  const max = Math.max(1, c.items.length);
+  const rows = checkSubmitted().map((p) => ({ p, n: checkTotal(p), sum: checkSum(p) })).sort((a, b) => b.sum - a.sum || b.n - a.n || a.p.id - b.p.id);
+  const max = Math.max(1, ...rows.map((r) => r.sum));
   return `${qHead('① 결과', '오늘의 <b>혼자력</b> 순위')}
     <div class="sum-list ${rows.length > 5 ? 'two' : ''}">${rows.map((r, k) => `
       <div class="sum-row enter" style="animation-delay:${k * 0.07}s">
-        ${adjChip(r.p)}
-        <span class="sum-bar"><i style="width:${Math.round((r.n / max) * 100)}%"></i><b>${r.n}<small>개</small></b></span>
+        ${adjChip(r.p, '', [-5, 5])}
+        <span class="sum-bar"><i style="width:${Math.round((r.sum / max) * 100)}%"></i><em>${r.n}개</em><b>${r.sum}<small>점</small></b></span>
       </div>`).join('')}</div>
-    <div class="view-btns"><button class="btn btn-ghost" data-act="chk-prev">◀ 문항 다시 보기</button>${adjHint}<button class="btn btn-ghost" data-act="chk-redo">🔄 처음부터 다시 체크</button></div>`;
+    <div class="view-btns"><button class="btn btn-ghost" data-act="chk-prev">◀ 문항 다시 보기</button>${HINT.sum}<button class="btn btn-ghost" data-act="chk-redo">🔄 처음부터 다시 체크</button></div>`;
 }
 
 function viewTalkDeck() {
@@ -1134,16 +1241,25 @@ function viewTalk() {
   const ph = G.phase;
   const text = t.cards[t.cur] || '';
   const sp = P(t.speaker);
+  const queue = talkQueue();
+  // 지원자 이름 버튼: 앞의 숫자는 지원한 순서. 누르면 그 사람이 "지금 이야기하는 사람"이 된다.
+  const volBtn = (p, i) => `<button class="btn tk-name ${p.connected ? '' : 'off'}" data-act="talk-speaker" data-id="${p.id}"><i>${i + 1}</i>${esc(p.name)}${t.spoke[p.id] ? `<small>${t.spoke[p.id]}번 얘기함</small>` : ''}</button>`;
   let panel = '';
   let btns = '';
   if (ph === 'talk-card') {
-    panel = `<p class="tk-ask">누가 말할까요? <small>이름을 누르거나 랜덤으로!</small></p>
-      <div class="tk-names">${connected().map((p) => `<button class="btn tk-name" data-act="talk-speaker" data-id="${p.id}">${esc(p.name)}${t.spoke[p.id] ? `<small>${t.spoke[p.id]}번 말함</small>` : ''}</button>`).join('') || '<span class="none">연결된 참가자가 없어요</span>'}</div>`;
-    btns = '<button class="btn btn-ghost" data-act="talk-next">↩ 다른 카드 뽑기</button><span class="vb-gap"></span>';
+    // 직접 지정: 휴대폰 대신 말로 지원한 사람을 관리자가 고를 때만 펼친다
+    const others = talkManual ? connected().filter((p) => !t.queue.includes(p.id)) : [];
+    panel = `<p class="tk-ask">🙋 누가 얘기할까요? <small>${queue.length ? '지원한 순서예요 · 이름을 누르면 이야기 시작' : '휴대폰에서 <b>제가 얘기할게요</b>를 눌러 주세요'}</small></p>
+      <div class="tk-names ${queue.length + others.length > 4 ? 'many' : ''}">${queue.map(volBtn).join('')}${others.map((p) => `<button class="btn tk-name manual" data-act="talk-speaker" data-id="${p.id}">${esc(p.name)}</button>`).join('')}${queue.length + others.length ? '' : `<span class="none">${talkManual ? '연결된 참가자가 없어요' : '아직 지원자가 없어요 · 먼저 손 들 용자는? 🙋'}</span>`}</div>`;
+    btns = `<button class="btn btn-ghost" data-act="talk-next">↩ 다른 카드 뽑기</button>${HINT.talk}
+      <button class="btn btn-ghost" data-act="talk-manual">${talkManual ? '직접 지정 닫기' : '✋ 말로 지원한 사람 직접 지정'}</button>`;
   } else if (ph === 'talk-speak') {
-    panel = `<div class="tk-speaker enter"><span class="tk-mic">🎤</span><b>${esc(sp ? sp.name : '?')}</b><span>님, 썰 풀어 주세요!</span></div>`;
-    btns = `<button class="btn btn-ghost" data-act="talk-pass">🙅 패스${sp && sp.pass ? ` <small>(지금까지 ${sp.pass}번)</small>` : ''}</button>
-      <button class="btn btn-ghost" data-act="talk-unpick">다른 사람으로</button><span class="vb-gap"></span>`;
+    const shown = queue.slice(0, 4);
+    panel = `<div class="tk-speaker enter"><span class="tk-mic">🎤</span><b>${esc(sp ? sp.name : '?')}</b><span>님, 이야기해 주세요!</span></div>
+      ${sp ? adjChip(sp, 'big') : ''}
+      ${queue.length ? `<div class="tk-queue"><span>다음 지원자</span>${shown.map(volBtn).join('')}${queue.length > shown.length ? `<em>외 ${queue.length - shown.length}명</em>` : ''}</div>` : ''}`;
+    btns = `<button class="btn btn-ghost" data-act="talk-unpick">↩ 지정 취소</button>${HINT.talk}
+      <button class="btn btn-ghost" data-act="talk-done">투표 없이 이야기 끝 ✓</button>`;
   } else if (ph === 'talk-vote') {
     const c = talkCount();
     panel = `<div class="tk-vote"><p class="tk-ask"><b>${esc(sp ? sp.name : '?')}</b> 님의 썰, 인정? <small>휴대폰으로 투표!</small></p>
@@ -1153,9 +1269,10 @@ function viewTalk() {
     panel = `<div class="tk-result ${r.ok ? 'ok' : 'no'} enter">
         <div class="tk-row"><div class="tk-stamp">${r.ok ? '인정!' : '아쉽…'}</div>
           <div class="tk-score"><span>👍 인정</span><b>${r.yes}</b><span>명 <small>/ ${r.n}명 · 기준 ${needLabel()}(${r.need}명)</small></span></div></div>
-        ${sp ? adjChip(sp, 'big') : ''}
+        ${sp ? adjChip(sp, 'big', ADJ, r.ok ? 10 : 0) : ''}
       </div>`;
-    btns = `<button class="btn btn-ghost" data-act="talk-again">같은 카드로 한 명 더</button>${adjHint}`;
+    btns = `<button class="btn btn-ghost" data-act="talk-again">같은 카드로 다음 사람${queue.length ? ` <small>(지원 ${queue.length}명)</small>` : ''}</button>${HINT.talk}
+      <button class="btn btn-ghost" data-act="talk-next">다음 카드 뽑기 ▶</button>`;
   }
   return `${qHead(`토크 카드 ${t.cur + 1}`, '② 솔로력 뽐내는 토크', `남은 카드 ${talkLeft().length}/${t.cards.length}장`)}
     <div class="tk-card enter"><span class="tk-quote">“</span><p class="${sizeClass(text, [[18, 'xl'], [32, 'lg'], [99, 'md']])}">${esc(text)}</p></div>
@@ -1175,7 +1292,7 @@ function viewBal() {
   const side = (k, list, text) => `<div class="bal-card ${k} enter ${reveal && list.length >= (k === 'a' ? B : A).length && total ? 'win' : ''}" ${reveal && total ? `style="flex-grow:${1 + (list.length / total) * 1.2}"` : ''}>
       <span class="bal-tag">${k.toUpperCase()}</span><p class="${cls(text)}">${esc(text)}</p>
       ${reveal ? `<div class="bal-n">${list.length}<small>표</small></div>
-        <div class="bal-who">${b.names ? (list.map((p) => adjChip(p)).join('') || '<span class="none">아무도 없어요</span>') : ''}</div>` : ''}</div>`;
+        <div class="bal-who">${b.names ? (list.map((p) => adjChip(p, '', [-5, 10])).join('') || '<span class="none">아무도 없어요</span>') : ''}</div>` : ''}</div>`;
   const nPick = Object.keys(b.picks).filter((id) => P(Number(id))).length;
   const head = qHead(`밸런스 ${b.idx + 1}/${b.qs.length}`, q.topic ? esc(q.topic) : '③ 솔로 밸런스 게임', reveal ? `${total}명 선택` : `선택 ${nPick}/${G.players.length}명`);
   const cards = `<div class="bal ${reveal ? 'reveal' : ''}">${side('a', A, q.a)}<div class="vs">${reveal && A.length === B.length ? '동점' : 'VS'}</div>${side('b', B, q.b)}</div>`;
@@ -1183,7 +1300,7 @@ function viewBal() {
   if (ph === 'bal-show') {
     return `${head}${cards}<div class="view-btns">
       <button class="btn btn-ghost" data-act="bal-names">${b.names ? '이름 가리기' : '🙋 누가 골랐는지 보기'} <small>Enter</small></button>
-      ${b.names ? adjHint : '<span class="vb-gap"></span>'}
+      ${b.names ? HINT.bal : '<span class="vb-gap"></span>'}
       <button class="btn btn-ghost" data-act="bal-skip">투표 없이 다음 문항 ▶</button></div>`;
   }
   return '';
@@ -1214,11 +1331,11 @@ function viewBalBest() {
     const win = t.winners.includes(r.id);
     return `<div class="best-row ${win ? 'win' : ''} enter" style="animation-delay:${k * 0.07}s">
         <span class="best-side ${b.picks[r.id]}">${(b.picks[r.id] || '').toUpperCase()}</span>
-        ${adjChip(p)}
+        ${adjChip(p, '', [-5, 10], win ? 10 : 0)}
         <span class="sum-bar"><i style="width:${Math.round((r.n / max) * 100)}%"></i><b>${r.n}<small>표</small></b></span>
         ${win ? '<span class="best-medal">🏅</span>' : ''}</div>`;
   }).join('')}</div>
-    <div class="view-btns"><span class="vb-gap"></span>${adjHint}<span class="vb-gap"></span></div>`;
+    <div class="view-btns"><span class="vb-gap"></span>${HINT.bal}<span class="vb-gap"></span></div>`;
 }
 
 function viewBalSum() {
@@ -1234,7 +1351,7 @@ function viewAward() {
   const R = ranks();
   if (ph === 'award-ready') {
     return `<div class="award ready enter"><div class="award-art">${ART.award()}</div>
-      <h1>🏆 시상식</h1><p class="award-sub">오늘 솔로 스티커를 가장 많이 모은 <b>1등</b>은…?</p>
+      <h1>🏆 시상식</h1><p class="award-sub">오늘 솔로력 점수가 가장 높은 <b>1등</b>은…?</p>
       <p class="foot-hint"><em>발표하기</em>를 누르면 두구두구…!</p></div>`;
   }
   if (ph === 'award-drum') {
@@ -1242,16 +1359,16 @@ function viewAward() {
   }
   const a = G.award;
   const win = a.winners.map(P).filter(Boolean);
-  // 큰 글씨로 나온 1등은 아래 줄에서 빼고, 나머지 사람만 스티커 순으로 보여 준다.
-  const rest = G.players.filter((p) => !a.winners.includes(p.id)).sort((x, y) => y.stickers - x.stickers || x.id - y.id);
+  // 큰 글씨로 나온 1등은 아래 줄에서 빼고, 나머지 사람만 점수 순으로 보여 준다.
+  const rest = G.players.filter((p) => !a.winners.includes(p.id)).sort((x, y) => y.score - x.score || x.id - y.id);
   const names = win.map((p) => esc(p.name)).join('<i> · </i>');
   return `<div class="award show">
       <div class="award-rays" aria-hidden="true"></div>
       <div class="award-art small">${ART.award()}</div>
       <p class="award-label">${win.length > 1 ? `공동 1등! (${win.length}명)` : '오늘의 솔로 1등'}</p>
       <h1 class="award-name ${win.length > 1 ? (win.length > 5 ? 'crowd' : win.length > 3 ? 'many' : 'multi') : sizeClass(win[0] ? win[0].name : '', [[4, 'xl'], [6, 'lg'], [9, 'md']])}">${names}</h1>
-      <p class="award-sub">${win[0] ? `${R[win[0].rank].emoji} ${esc(R[win[0].rank].title)} · ` : ''}솔로 스티커 <b>${a.top}</b>장</p>
-      ${rest.length ? `<div class="award-rest">${rest.map((p) => `<span>${R[p.rank].emoji} ${esc(p.name)} ${stk(p.stickers)}</span>`).join('')}</div>` : ''}
+      <p class="award-sub">${win[0] ? `${R[win[0].rank].emoji} ${esc(R[win[0].rank].title)} · ` : ''}솔로력 <b>${a.top}</b>점</p>
+      ${rest.length ? `<div class="award-rest">${rest.map((p) => `<span>${R[p.rank].emoji} ${esc(p.name)} ${stk(p.score)}</span>`).join('')}</div>` : ''}
     </div>`;
 }
 
@@ -1300,7 +1417,7 @@ function tvToast(text) {
 
 const NEXT_LABEL = {
   'chk-collect': '결과 보기 ▶', 'chk-reveal': '다음 문항 ▶', 'chk-sum': '로비로 ▶',
-  'talk-deck': '🎲 아무거나 뽑기', 'talk-card': '🎲 랜덤 지목', 'talk-speak': '인정 투표 시작 ▶', 'talk-vote': '투표 마감 ⏹', 'talk-result': '다음 카드 ▶',
+  'talk-deck': '🎲 아무거나 뽑기', 'talk-card': '🙋 지원자 기다리는 중', 'talk-speak': '인정 투표 시작 ▶', 'talk-vote': '투표 마감 ⏹', 'talk-result': '다음 카드 ▶',
   'bal-pick': '결과 공개 ▶', 'bal-show': '베스트 답변 투표 ▶', 'bal-best': '투표 마감 ⏹', 'bal-bestres': '다음 문항 ▶', 'bal-sum': '로비로 ▶',
   'award-ready': '🥁 발표하기', 'award-drum': '두구두구…', 'award-show': '로비로 ▶',
 };
@@ -1317,6 +1434,8 @@ function render() {
   let label = NEXT_LABEL[ph] || '다음 ▶';
   if (ph === 'chk-reveal' && G.check.idx === G.check.items.length - 1) label = '순위 보기 ▶';
   if (ph === 'talk-deck' && !talkLeft().length) label = '로비로 ▶';
+  if (ph === 'talk-card') label = talkQueue().some((p) => p.connected) ? '첫 지원자부터 ▶' : G.talk.told ? '다음 카드 ▶' : label;
+  if (ph === 'talk-result' && talkQueue().length) label = '다음 지원자 ▶';
   if (ph === 'bal-bestres' && G.bal.idx === G.bal.qs.length - 1) label = '마무리 ▶';
   $('#nextLabel').textContent = label;
   $$('[data-bind="sound"]').forEach((b) => { b.textContent = G.sound ? '🔊' : '🔇'; });
@@ -1324,7 +1443,7 @@ function render() {
 
 function tick() {
   if (G.phase === 'award-drum' && G.award && Date.now() >= G.award.until) showWinner();
-  // 보드의 "+1" 표시는 잠깐 뒤에 지운다
+  // 순위판의 "+10" 표시는 잠깐 뒤에 지운다
   let stale = false;
   for (const [id, f] of Object.entries(flash)) if (Date.now() - f.at > 2200) { delete flash[id]; stale = true; }
   if (stale) renderBoard();
@@ -1350,7 +1469,7 @@ document.addEventListener('click', (e) => {
   const id = Number(b.dataset.id);
   switch (act) {
     case 'next': hostNext(); break;
-    case 'adj': adjust(id, Number(b.dataset.d) > 0 ? 1 : -1); break;
+    case 'adj': adjust(id, Number(b.dataset.d)); break;
     case 'start-game': startGame(b.dataset.v); break;
     case 'lobby': toLobby(); break;
     case 'promo-close': hidePromo(); break;
@@ -1360,8 +1479,9 @@ document.addEventListener('click', (e) => {
     case 'talk-draw': drawCard(Number(b.dataset.i)); break;
     case 'talk-reshuffle': reshuffleTalk(); break;
     case 'talk-speaker': pickSpeaker(id); break;
-    case 'talk-pass': passSpeaker(); break;
     case 'talk-unpick': unpickSpeaker(); break;
+    case 'talk-done': talkDone(); break;
+    case 'talk-manual': talkManual = !talkManual; render(); break;
     case 'talk-again': talkAgain(); break;
     case 'talk-next': talkNext(); break;
     case 'bal-names': toggleBalNames(); break;
@@ -1388,7 +1508,7 @@ document.addEventListener('click', (e) => {
       else document.documentElement.requestFullscreen().catch(() => {});
       break;
     case 'newroom':
-      if (confirm('새 방을 만들까요? 지금 방의 참가자·스티커·게임 기록이 모두 지워져요.')) newRoom();
+      if (confirm('새 방을 만들까요? 지금 방의 참가자·점수·게임 기록이 모두 지워져요.')) newRoom();
       break;
     case 'newroom-now': newRoom(); break;
     case 'survey-open': openSurvey(); break;
@@ -1432,11 +1552,11 @@ let edKind = 'check';
 function rulesForm() {
   const R = ranks();
   const need = talkNeedSetting();
-  return `<div class="rule-group"><h3>직급 기준 <small>필요한 스티커 수</small></h3>
-      <div class="rule-row fixed"><span>${R[0].emoji} ${esc(R[0].title)}</span><b>시작 (0장)</b></div>
-      ${R.slice(1).map((r, i) => `<label class="rule-row"><span>${r.emoji} ${esc(r.title)}</span><span><input type="number" data-rank="${i}" min="1" max="99" value="${r.need}" inputmode="numeric"> 장</span></label>`).join('')}
+  return `<div class="rule-group"><h3>직급 기준 <small>필요한 솔로력 점수 · 100점을 넘어도 점수는 계속 쌓여요</small></h3>
+      <div class="rule-row fixed"><span>${R[0].emoji} ${esc(R[0].title)}</span><b>시작 (0점)</b></div>
+      ${R.slice(1).map((r, i) => `<label class="rule-row"><span>${r.emoji} ${esc(r.title)}</span><span><input type="number" data-rank="${i}" min="1" max="${SCORE_MAX}" step="5" value="${r.need}" inputmode="numeric"> 점</span></label>`).join('')}
     </div>
-    <div class="rule-group"><h3>토크 "인정!" 기준 <small>TV에 "인정!" 도장이 찍히는 기준(스티커는 진행자가 직접 줍니다)</small></h3>
+    <div class="rule-group"><h3>토크 "인정!" 기준 <small>TV에 "인정!" 도장이 찍히는 기준(점수는 진행자가 직접 줍니다)</small></h3>
       <label class="rule-row"><span>👍 인정한 사람이</span><select id="talkNeed">
         <option value="half" ${need === 'half' ? 'selected' : ''}>과반 (투표한 사람의 절반 초과)</option>
         ${[1, 2, 3, 4, 5, 6, 7].map((n) => `<option value="${n}" ${need === n ? 'selected' : ''}>${n}명 이상</option>`).join('')}
@@ -1451,16 +1571,16 @@ function editorCheck() {
     const needs = $$('[data-rank]', $('#edRules')).map((x) => Number(x.value));
     const ok = validNeeds(needs);
     st.className = 'ed-status' + (ok ? '' : ' bad');
-    st.innerHTML = ok ? `직급 기준: ${needs.join(' → ')}장` : '⚠️ 스티커 수는 1~99 사이 숫자로, 직급이 올라갈수록 더 커야 해요.';
+    st.innerHTML = ok ? `직급 기준: ${needs.join(' → ')}점` : `⚠️ 점수는 1~${SCORE_MAX} 사이 숫자로, 직급이 올라갈수록 더 커야 해요.`;
     return { ok, needs };
   }
   const r = KINDS[edKind].check($('#edText').value);
   const bad = r.bad.length;
   st.className = 'ed-status' + (bad || !r.items.length ? ' bad' : '');
   st.innerHTML = !r.items.length && !bad ? `⚠️ ${KINDS[edKind].unit === '장' ? '카드' : '문항'}를 한 개 이상 적어 주세요.`
-    : bad ? `⚠️ ${r.bad.map((x) => `${x.line}번째 줄`).slice(0, 4).join(', ')}${bad > 4 ? ` 외 ${bad - 4}줄` : ''}을 고쳐 주세요 (${edKind === 'bal' ? '"A vs B" 형식, 한쪽 30자까지' : '너무 길어요'}).`
-      : `쓸 수 있는 ${KINDS[edKind].unit === '장' ? '카드' : '문항'} <b>${r.items.length}${KINDS[edKind].unit === '장' ? '장' : '개'}</b>${r.over ? ` (개수 제한을 넘은 ${r.over}줄은 빠져요)` : ''}`;
-  return { ok: !bad && r.items.length > 0, items: r.items };
+    : bad ? `⚠️ ${r.bad.map((x) => `${x.line}번째 줄`).slice(0, 4).join(', ')}${bad > 4 ? ` 외 ${bad - 4}줄` : ''}을 고쳐 주세요 (${edKind === 'bal' ? '"A vs B" 형식, 한쪽 30자까지' : edKind === 'check' ? `항목이 너무 길거나 점수가 틀렸어요 · 점수는 ${CHECK_PTS.min}~${CHECK_PTS.max} 사이 ${CHECK_PTS.step}점 단위` : '너무 길어요'}).`
+      : `쓸 수 있는 ${KINDS[edKind].unit === '장' ? '카드' : '문항'} <b>${r.items.length}${KINDS[edKind].unit === '장' ? '장' : '개'}</b>${r.pts ? ` · 모두 해 봤다면 ${r.pts.reduce((a, b) => a + b, 0)}점` : ''}${r.over ? ` (개수 제한을 넘은 ${r.over}줄은 빠져요)` : ''}`;
+  return { ok: !bad && r.items.length > 0, items: r.items, pts: r.pts };
 }
 
 const editorValue = () => (edKind === 'rules' ? rulesValue() : $('#edText').value);
@@ -1473,7 +1593,7 @@ function loadEditorTab() {
   $('#edRules').hidden = !rules;
   $('#edWarn').hidden = true;
   if (rules) {
-    $('#edHelp').innerHTML = '스티커 몇 장에 승진하는지 정해요. 바꾸면 지금 참가자의 직급도 바로 다시 계산돼요(승진 연출 없이).';
+    $('#edHelp').innerHTML = '솔로력 몇 점에 승진하는지 정해요. 바꾸면 지금 참가자의 직급도 바로 다시 계산돼요(승진 연출 없이).';
     $('#edRules').innerHTML = rulesForm();
   } else {
     $('#edHelp').innerHTML = `<b>${KINDS[edKind].title}</b> — ${KINDS[edKind].help}`;
@@ -1522,8 +1642,8 @@ function saveEditor() {
     recalcRanks();
   } else {
     const text = $('#edText').value;
-    const defItems = KINDS[edKind].check(String(KINDS[edKind].def || '')).items;
-    custom[edKind] = same(r.items, defItems) ? null : text; // 기본값과 같으면 따로 저장하지 않는다
+    const def = KINDS[edKind].check(String(KINDS[edKind].def || ''));
+    custom[edKind] = same([r.items, r.pts], [def.items, def.pts]) ? null : text; // 기본값과 같으면 따로 저장하지 않는다
     saveCustom();
   }
   $('#editor').dataset.orig = editorValue();
@@ -1560,11 +1680,12 @@ function init() {
   if (params.has('new')) history.replaceState(null, '', location.pathname);
   if (saved) {
     G = saved;
-    G.players.forEach((p) => { p.connected = false; });
+    G.players.forEach((p) => { p.connected = false; if (!Number.isFinite(p.score)) p.score = 0; });
+    if (G.talk && !Array.isArray(G.talk.queue)) G.talk.queue = [];
     if (G.phase === 'award-drum') G.phase = 'award-ready'; // 두구두구 도중에 새로고침했으면 발표 전으로
     if ((G.phase.startsWith('chk-') && !G.check) || (G.phase.startsWith('talk-') && !G.talk) || (G.phase.startsWith('bal-') && !G.bal) || (G.phase.startsWith('award-') && !G.award)) G.phase = 'lobby';
     nextState(); // 예전에 저장된 상태에는 2차 투표 칸이 없다
-    if (G.phase === 'lobby' && !G.started) G.players = G.players.filter((p) => p.stickers || hasNextVote(p));
+    if (G.phase === 'lobby' && !G.started) G.players = G.players.filter((p) => p.score || hasNextVote(p));
     recalcRanks();
   } else {
     G = freshState(makeCode());
@@ -1578,7 +1699,7 @@ function init() {
   setInterval(tick, 200);
   keepAwake();
   // 자동 테스트·점검용
-  window.__solo = { get G() { return G; }, get custom() { return custom; }, promoLog, ranks, needFor, itemsOf, sync, resetAll, adjust, tick };
+  window.__solo = { get G() { return G; }, get custom() { return custom; }, promoLog, ranks, needFor, itemsOf, checkPts, sync, resetAll, adjust, tick };
 }
 
 init();

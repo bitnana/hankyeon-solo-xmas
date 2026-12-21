@@ -44,7 +44,7 @@ function tvProblems(page) {
       ['.collect-items li', '.collect-items'], ['.collect-who .chip', '.collect-side'], ['.deck-card > *', '.deck-card'],
       ['.promo-box > *', '.promo-box'], ['.promo-row > *', '.promo-box'], ['.btn-game > *', '.btn-game'], ['.bg-text > *', '.btn-game'],
       ['.lobby-left > *', '.lobby-left'], ['.ed-box > *', '.ed-box'], ['.sv-box > *', '.sv-box'], ['.achip > *', '.achip'], ['.rule-row > *', '.rule-group'],
-      ['.nx-body > *', '.nx-box'], ['.nx-list li > *', '.nx-list'], ['.nx-actions .btn', '.nx-box'], ['.nx-col > *', '.nx-col'], ['.nx-head > *', '.nx-col'], ['.nx-col .chip', '.nx-col'],
+      ['.tk-queue > *', '.tk-panel'], ['#scoreGuide > *', '#side'], ['.nx-body > *', '.nx-box'], ['.nx-list li > *', '.nx-list'], ['.nx-actions .btn', '.nx-box'], ['.nx-col > *', '.nx-col'], ['.nx-head > *', '.nx-col'], ['.nx-col .chip', '.nx-col'],
     ];
     for (const [c, p] of pairs) for (const el of document.querySelectorAll(c)) {
       const box = el.closest(p);
@@ -53,7 +53,7 @@ function tvProblems(page) {
       within(el, box.getBoundingClientRect(), `${p} 밖`);
     }
     // 4) 말줄임(…)으로 잘리면 안 되는 글자
-    for (const el of document.querySelectorAll('.bd-name, .bg-text b, .q-title, .bal-mini span, .achip b, .tk-name')) if (vis(el) && el.scrollWidth > el.clientWidth + 1) out.push(`잘린 글자: ${name(el)}`);
+    for (const el of document.querySelectorAll('.bd-name, .bd-rank, .bg-text b, .q-title, .bal-mini span, .achip b, .tk-name')) if (vis(el) && el.scrollWidth > el.clientWidth + 1) out.push(`잘린 글자: ${name(el)}`);
     // 5) 겹치면 안 되는 것
     const hit = (a, b) => { const x = a.getBoundingClientRect(); const y = b.getBoundingClientRect(); return x.left < y.right - 1 && y.left < x.right - 1 && x.top < y.bottom - 1 && y.top < x.bottom - 1; };
     const groups = [['#topbar > *:not(#sky)', '#topbar > *:not(#sky)'], ['.sv-box > *', '.sv-box > *'], ['.nx-body > *', '.nx-body > *'], ['.nx-head > *', '.nx-head > *'], ['.nx-col .chip', '.nx-col .chip'], ['.nx-box > .sv-x', '.nx-body > *'], ['#boardList li', '#rankKey, #controls'], ['.award > *:not(.award-rays), .award-rest span', '#controls'], ['.view-btns > *', '.view-btns > *'], ['.q-head > *', '.q-head > *'], ['.tk-row > *, .tk-result > .achip', '.tk-row > *, .tk-result > .achip'], ['.chk-card > *', '.chk-card > *'], ['.bal-card > *:not(.bal-tag)', '.bal-tag']];
@@ -113,7 +113,7 @@ try {
     await tv.fill('#edText', (await tv.inputValue('#edText')) + '\n' + extra);
     await tv.click('[data-act="ed-save"]');
   }
-  check('가장 긴 문항(체크 30자 · 토크 60자 · 밸런스 한쪽 30자 + 상황 설명)이 저장된다', await g(() => [window.__solo.itemsOf('check').length, window.__solo.itemsOf('talk').length, window.__solo.itemsOf('bal').length].join()) === '12,10,7');
+  check('가장 긴 문항(체크 30자 · 토크 60자 · 밸런스 한쪽 30자 + 상황 설명)이 저장된다', await g(() => [window.__solo.itemsOf('check').length, window.__solo.itemsOf('talk').length, window.__solo.itemsOf('bal').length].join()) === '13,10,7');
 
   /** 지금 화면을 TV 크기 3가지 + 휴대폰 크기 2가지로 점검한다. */
   async function scene(label, file, { phone = phones[0], phoneFile = null, tvOnly = false } = {}) {
@@ -172,7 +172,7 @@ try {
   await phones[0].waitForSelector('.chk-item');
   await scene('체크하는 화면', null, { phoneFile: '8p-phone-check' });
   for (const p of phones) {
-    for (let i = 0; i < 12; i++) await p.click(`.chk-item[data-i="${i}"]`);
+    for (let i = 0; i < 13; i++) await p.click(`.chk-item[data-i="${i}"]`);
     await p.click('[data-act="chk-send"]');
   }
   await tv.waitForFunction(() => Object.keys(window.__solo.G.check.answers).length === 8);
@@ -182,14 +182,14 @@ try {
   await tv.keyboard.press('Enter');
   await tv.waitForFunction(() => document.querySelectorAll('.chk-names .achip').length === 8);
   await scene('문항 공개 · 이름 8명', '8p-tv-check-names', { phoneFile: '8p-phone-check-reveal' });
-  await g(() => { window.__solo.G.check.idx = 11; window.__solo.G.check.named[11] = true; window.__solo.sync(); });
+  await g(() => { window.__solo.G.check.idx = 12; window.__solo.G.check.named[12] = true; window.__solo.sync(); });
   await scene('가장 긴 문항(30자) · 이름 8명', '8p-tv-check-long', { phoneFile: '8p-phone-check-long' });
   await next();
   await waitPhase('chk-sum');
   await scene('혼자력 순위 8명', '8p-tv-check-sum');
 
   step('승진 연출(8명 동시)');
-  await g(() => { for (const p of window.__solo.G.players) for (let i = 0; i < 3; i++) window.__solo.adjust(p.id, 1); });
+  await g(() => { for (const p of window.__solo.G.players) for (let i = 0; i < 2; i++) window.__solo.adjust(p.id, 10); });
   await tv.waitForSelector('#promo .promo-box.many', { timeout: 5000 });
   await phones[0].waitForSelector('#promo:not([hidden])');
   await scene('8명이 한꺼번에 승진', '8p-tv-promo-all', { phoneFile: '8p-phone-promo' });
@@ -204,10 +204,20 @@ try {
   await scene('카드 더미(10장)', '8p-tv-talk-deck');
   await tv.click('.deck-card[data-i="9"]');
   await waitPhase('talk-card');
-  await scene('가장 긴 토크 카드 · 말할 사람 고르기(8명)', '8p-tv-talk-card', { phoneFile: '8p-phone-talk-card' });
-  await tv.click(`.tk-name:has-text("${NAMES[1]}")`);
+  await scene('가장 긴 토크 카드 · 지원자 없음', '8p-tv-talk-card-empty', { phoneFile: '8p-phone-talk-card' });
+  await tv.click('[data-act="talk-manual"]');
+  await scene('직접 지정 목록(8명)', '8p-tv-talk-manual', { tvOnly: true });
+  await tv.click('[data-act="talk-manual"]');
+  for (const p of phones) { await p.waitForSelector('[data-act="tvol"][data-on="1"]'); await p.click('[data-act="tvol"][data-on="1"]'); }
+  await tv.waitForFunction(() => document.querySelectorAll('.tk-names .tk-name').length === 8);
+  await scene('가장 긴 토크 카드 · 지원자 8명', '8p-tv-talk-card', { phone: phones[7], phoneFile: '8p-phone-talk-volunteered' });
+  await tv.click('[data-act="talk-manual"]');
+  await scene('지원자 8명 + 직접 지정 펼침', null, { tvOnly: true });
+  await tv.click('[data-act="talk-manual"]');
+  await tv.click(`.tk-names .tk-name:has-text("${NAMES[1]}")`);
   await waitPhase('talk-speak');
-  await scene('말하는 중', '8p-tv-talk-speak', { phone: phones[1], phoneFile: '8p-phone-talk-speaker' });
+  await scene('이야기하는 중 · 다음 지원자 7명', '8p-tv-talk-speak', { phone: phones[1], phoneFile: '8p-phone-talk-speaker' });
+  await scene('이야기하는 중(듣는 사람 휴대폰)', null, { phone: phones[0], phoneFile: '8p-phone-talk-listening' });
   await next();
   await waitPhase('talk-vote');
   await phones[0].waitForSelector('[data-act="tvote"]');
@@ -269,13 +279,13 @@ try {
   await scene('8명 모두 동점(공동 1등)', '8p-tv-award-tie8', { phoneFile: '8p-phone-award-tie8' });
   await next();
   await waitPhase('lobby');
-  await g(() => { const p = window.__solo.G.players[3]; for (let i = 0; i < 8; i++) window.__solo.adjust(p.id, 1); });
+  await g(() => { const p = window.__solo.G.players[3]; for (let i = 0; i < 6; i++) window.__solo.adjust(p.id, 15); });
   await sleep(1000);
   await tv.keyboard.press('Escape');
   await sleep(300);
   await tv.keyboard.press('Escape');
   await phones[3].click('#promo').catch(() => {});
-  await scene('스티커가 쌓인 로비(11장 · 명예회장)', '8p-tv-lobby-ranks', { phone: phones[3], phoneFile: '8p-phone-lobby-top' });
+  await scene('점수가 쌓인 로비(110점 · 명예회장)', '8p-tv-lobby-ranks', { phone: phones[3], phoneFile: '8p-phone-lobby-top' });
   await tv.click('[data-act="start-game"][data-v="award"]');
   await waitPhase('award-ready');
   await next();

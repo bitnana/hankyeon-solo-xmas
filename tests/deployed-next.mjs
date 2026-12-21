@@ -94,16 +94,16 @@ try {
   await shot(tv, '1-tv-lobby-2-joined');
   await shot(b, '1-iphone-lobby');
 
-  // 기록을 만든다: 스티커(크롬폰 3장 → 솔로 대리 승진, 사과폰 1장)
-  const plus = (name) => tv.locator(`#boardList li:has(.bd-name:text-is("${name}")) .adj.plus`).click();
-  for (let i = 0; i < 3; i++) await plus('크롬폰');
-  await plus('사과폰');
+  // 기록을 만든다: 솔로력 점수(크롬폰 20점 → 솔로 대리 승진, 사과폰 10점)
+  const give = (name, d) => tv.locator(`#boardList li:has(.bd-name:text-is("${name}")) .adj[data-d="${d}"]`).click();
+  for (let i = 0; i < 2; i++) await give('크롬폰', 10);
+  await give('사과폰', 10);
   await tv.waitForSelector('#promo:not([hidden])', { timeout: 5000 });
   await tv.keyboard.press('Escape');
-  await b.waitForFunction(() => window.__play.S && window.__play.S.you.stickers === 1, null, { timeout: 15000 });
-  await a.waitForFunction(() => window.__play.S && window.__play.S.you.stickers === 3 && window.__play.S.you.rank === 1, null, { timeout: 15000 });
+  await b.waitForFunction(() => window.__play.S && window.__play.S.you.score === 10, null, { timeout: 15000 });
+  await a.waitForFunction(() => window.__play.S && window.__play.S.you.score === 20 && window.__play.S.you.rank === 1, null, { timeout: 15000 });
   await a.click('#promo').catch(() => {});
-  check('스티커 +1(기존 기능): 크롬폰 3장 → 💼 솔로 대리, 사과폰 1장이 두 휴대폰에 도착(사과폰은 예비 통로로)', true);
+  check('솔로력 점수 +10: 크롬폰 20점 → 💼 솔로 대리, 사과폰 10점이 두 휴대폰에 도착(사과폰은 예비 통로로)', true);
 
   step('next? → 2차 안내 창');
   await tv.click('#nextBtn');
@@ -186,17 +186,17 @@ try {
   await tv.click('#nxClose');
 
   step('TV 새로고침 → 참가자 기록 유지');
-  const snap = () => g(() => ({ code: window.__solo.G.code, players: window.__solo.G.players.map((p) => ({ id: p.id, name: p.name, key: p.key, stickers: p.stickers, rank: p.rank })), votes: window.__solo.G.next.votes }));
+  const snap = () => g(() => ({ code: window.__solo.G.code, players: window.__solo.G.players.map((p) => ({ id: p.id, name: p.name, key: p.key, score: p.score, rank: p.rank })), votes: window.__solo.G.next.votes }));
   const before = await snap();
   await tv.reload();
   await tv.waitForFunction(() => window.__solo && window.__solo.G.players.length === 2 && window.__solo.G.players.every((p) => p.connected), null, { timeout: 90000 });
   const after = await snap();
-  check('새로고침 뒤 비밀번호를 다시 묻지 않고, 방 코드·참가자(이름·스티커·직급)·투표 결과 그대로', JSON.stringify(after) === JSON.stringify(before) && after.code === code, JSON.stringify(after.players.map((p) => `${p.name} ${p.stickers}장 직급${p.rank}`)) + ' ' + JSON.stringify(after.votes));
+  check('새로고침 뒤 비밀번호를 다시 묻지 않고, 방 코드·참가자(이름·점수·직급)·투표 결과 그대로', JSON.stringify(after) === JSON.stringify(before) && after.code === code, JSON.stringify(after.players.map((p) => `${p.name} ${p.score}점 직급${p.rank}`)) + ' ' + JSON.stringify(after.votes));
   await sleep(1500);
   check('두 휴대폰이 저절로 다시 붙음(크롬폰 직접 · 사과폰 예비 통로), 끊김 안내 없음', (await via(a)) === 'direct' && (await via(b)) === 'relay' && await a.evaluate(() => document.querySelector('#net').hidden) && await b.evaluate(() => document.querySelector('#net').hidden), `${await via(a)} / ${await via(b)}`);
-  await plus('사과폰');
-  await b.waitForFunction(() => window.__play.S.you.stickers === 2, null, { timeout: 15000 });
-  check('새로고침 뒤에도 TV → 사과폰으로 스티커 +1이 도착(2장)', (await b.textContent('.rank-stk')).includes('2'));
+  await give('사과폰', 5);
+  await b.waitForFunction(() => window.__play.S.you.score === 15, null, { timeout: 15000 });
+  check('새로고침 뒤에도 TV → 사과폰으로 +5점이 도착(15점)', (await b.textContent('.rank-stk')).includes('15점'));
   await tv.click('#nextBtn');
   await tv.click('[data-act="next-view"]');
   r = await res();
@@ -218,7 +218,7 @@ try {
   // 예비 통로로 붙은 휴대폰이 사라지면(탭 닫기) TV가 알아챈다
   await b.close();
   await tv.waitForFunction(() => !window.__solo.G.players.find((p) => p.name === '사과폰').connected, null, { timeout: 25000 }).catch(() => {});
-  check('사과폰을 닫으면 TV에서 "끊김"으로 바뀌고 기록(스티커 2장)은 남음', await g(() => { const p = window.__solo.G.players.find((x) => x.name === '사과폰'); return !!p && !p.connected && p.stickers === 2; }));
+  check('사과폰을 닫으면 TV에서 "끊김"으로 바뀌고 기록(15점)은 남음', await g(() => { const p = window.__solo.G.players.find((x) => x.name === '사과폰'); return !!p && !p.connected && p.score === 15; }));
   check('브라우저 오류 없음', errors.length === 0, errors.join(' / '));
 } catch (e) {
   failed++;

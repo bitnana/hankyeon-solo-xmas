@@ -104,12 +104,16 @@ body.phone:not([data-view='form']):not([data-view='lobby']) #santa { display: no
 .rank-emoji { font-size: 4rem; line-height: 1.1; }
 .rank-title { font-family: var(--font-title); font-size: 1.9rem; color: var(--terra); line-height: 1.2; }
 .rank-name { font-family: var(--font-title); font-size: 1.2rem; color: var(--walnut); }
-.rank-stk { margin-top: 0.4rem; font-size: 1rem; color: var(--walnut); display: flex; align-items: baseline; gap: 0.4rem; }
+.rank-stk { margin-top: 0.4rem; font-size: 1rem; color: var(--walnut); display: flex; align-items: center; gap: 0.4rem; }
 .rank-stk .stk-n { font-size: 1.9rem; color: var(--terra-dark); }
 .rank-bar { width: 100%; height: 0.7rem; border-radius: 999px; background: var(--ivory-2); overflow: hidden; margin-top: 0.3rem; }
 .rank-bar i { display: block; height: 100%; background: linear-gradient(90deg, var(--terra), var(--gold)); border-radius: 999px; transition: width 0.5s ease; }
 .rank-next { font-size: 0.9rem; color: var(--walnut-soft); }
 .rank-next b { color: var(--terra-dark); }
+
+/* ② 토크: "제가 얘기할게요" 지원 버튼 */
+.vol-on { font-size: 1.4rem; padding: 1em 1em; }
+.vol-off { font-size: 1rem; padding: 0.6em 1em; }
 
 /* ① 체크리스트 */
 .chk { display: flex; flex-direction: column; gap: 0.7rem; }

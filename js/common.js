@@ -37,6 +37,41 @@ export function checkItemsText(text, maxLen, maxItems) {
   return { items, bad, over };
 }
 
+/** 체크리스트 문항 점수: 안 적으면 def점, min~max 사이 step의 배수만 받는다(관리자 버튼이 +5/+10/+15, 정정이 −5라서). */
+export const CHECK_PTS = { def: 5, min: 5, max: 50, step: 5 };
+/**
+ * "항목 | 점수" 형식의 체크리스트를 검사한다. 점수를 안 적은 줄은 CHECK_PTS.def점.
+ * items: 문항 글자, pts: 문항별 점수(items와 같은 순서), bad: 너무 길거나 점수가 틀린 줄, over: 개수 제한을 넘은 줄 수
+ */
+export function checkScoredText(text, maxLen, maxItems) {
+  const items = [];
+  const pts = [];
+  const bad = [];
+  const seen = new Set();
+  let over = 0;
+  String(text || '').split('\n').forEach((raw, i) => {
+    const line = raw.replace(/\s+/g, ' ').trim();
+    if (!line || line.startsWith('#')) return;
+    let name = line;
+    let pt = CHECK_PTS.def;
+    const cut = line.lastIndexOf('|');
+    if (cut >= 0) {
+      name = line.slice(0, cut).trim();
+      const tail = line.slice(cut + 1).trim();
+      const m = tail.match(/^\+?(\d{1,3})\s*점?$/);
+      if (tail) pt = m ? Number(m[1]) : NaN;
+    }
+    const okPt = pt >= CHECK_PTS.min && pt <= CHECK_PTS.max && pt % CHECK_PTS.step === 0;
+    if (!name || [...name].length > maxLen || !okPt) return bad.push({ line: i + 1, text: line });
+    if (seen.has(name)) return;
+    seen.add(name);
+    if (items.length >= maxItems) { over++; return; }
+    items.push(name);
+    pts.push(pt);
+  });
+  return { items, pts, bad, over };
+}
+
 export const BAL_SIDE_MAX = 30;
 /**
  * "A vs B" 형식의 여러 줄 글자를 검사한다. 앞에 "상황: "이 붙어 있으면 상황 설명(topic)으로 뗀다.
@@ -67,10 +102,10 @@ export function checkBalanceText(text, maxItems = 20) {
   return { items, bad, over };
 }
 
-/** 스티커 수로 직급 번호(0부터)를 구한다. ranks: [{ need }] (need 오름차순) */
-export function rankIndex(ranks, stickers) {
+/** 솔로력 점수로 직급 번호(0부터)를 구한다. ranks: [{ need }] (need 오름차순) */
+export function rankIndex(ranks, score) {
   let r = 0;
-  ranks.forEach((x, i) => { if (stickers >= x.need) r = i; });
+  ranks.forEach((x, i) => { if (score >= x.need) r = i; });
   return r;
 }
 

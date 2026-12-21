@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@400;700&family=Jua&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/common.css">
-  <link rel="stylesheet" href="css/host.css?v=next1">
+  <link rel="stylesheet" href="css/host.css?v=score1">
 </head>
 <body class="tv locked" data-phase="lobby">
   <header id="topbar">
@@ -50,14 +50,16 @@
       <section id="dynView" hidden></section>
     </main>
 
-    <!-- 솔로 스티커 보드: 항상 보인다. 이름 옆 −1 / +1 로 관리자가 스티커를 직접 준다. -->
+    <!-- 솔로력 순위판: 항상 보인다. 이름 아래 −5 / +5 / +10 / +15 로 관리자가 솔로력 점수를 직접 준다. -->
     <aside id="side">
       <div class="side-head">
-        <h3 class="side-h">솔로 스티커 보드</h3>
+        <h3 class="side-h">솔로력 순위</h3>
         <span id="playerCount" class="side-count">0/8</span>
       </div>
       <ol id="boardList"></ol>
       <div id="rankKey" class="rank-key"></div>
+      <!-- 점수 기준(관리자가 점수 버튼을 누를 때 보는 한 줄) -->
+      <p id="scoreGuide" class="score-guide"><b>점수</b> <span>① 문항 5·10·15</span> <span>② 썰 +10 · 인정! +10</span> <span>③ 베스트 +10</span></p>
       <div id="controls">
         <button class="btn btn-primary btn-next" data-act="next"><span id="nextLabel">다음 ▶</span><small>스페이스바</small></button>
         <div class="ctrl-row">
@@ -79,7 +81,7 @@
     <div class="cf-box" role="alertdialog" aria-labelledby="cfTitle" aria-describedby="cfText">
       <div class="cf-emoji">🔄</div>
       <h2 id="cfTitle">참가자 전체 리셋</h2>
-      <p id="cfText" class="cf-text">참가자·스티커·직급·게임 기록이 모두 지워지고<br>모두 처음부터 다시 입장해요.</p>
+      <p id="cfText" class="cf-text">참가자·점수·직급·게임 기록이 모두 지워지고<br>모두 처음부터 다시 입장해요.</p>
       <p id="cfSub" class="cf-sub"></p>
       <div class="cf-btns">
         <button id="cfNo" class="btn btn-ghost" data-act="cf-no">취소</button>
@@ -151,6 +153,6 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js" integrity="sha384-mZT2gIty7ZDdOGkxfP6joZcYdMW1Jvj9dRlfpTmaJAKKXTqzygtB22k7FLe+KZC1" crossorigin="anonymous"></script>
   <script src="config.js"></script>
   <script src="content.js"></script>
-  <script type="module" src="js/gate.js?v=next1"></script>
+  <script type="module" src="js/gate.js?v=score1"></script>
 </body>
 </html>

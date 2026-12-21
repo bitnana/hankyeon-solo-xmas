@@ -29,43 +29,55 @@ body[data-phase='lobby'] .room-chip { visibility: hidden; }
 #main { flex: 1; min-width: 0; padding: 2.2rem 1.6rem 1.1rem; display: flex; }
 #main > section { flex: 1; min-width: 0; min-height: 0; }
 
-/* ── 솔로 스티커 보드(항상 보인다) ── */
-#side { width: 22rem; flex: none; background: var(--ivory-2); padding: 2.2rem 0.9rem 0.9rem; display: flex; flex-direction: column; gap: 0.5rem; }
+/* ── 솔로력 순위판(항상 보인다) ── */
+#side { width: 22rem; flex: none; background: var(--ivory-2); padding: 2.2rem 0.9rem 0.8rem; display: flex; flex-direction: column; gap: 0.4rem; }
 .side-head { display: flex; align-items: baseline; justify-content: space-between; padding: 0 0.3rem; }
-.side-h { font-size: 1.35rem; color: var(--walnut); }
+.side-h { font-size: 1.3rem; line-height: 1.2; color: var(--walnut); }
 .side-h::before { content: '🎖️ '; }
 .side-count { font-family: var(--font-title); font-size: 1rem; color: var(--terra); }
-#boardList { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.32rem; flex: 1; min-height: 0; }
-#boardList li { position: relative; display: flex; align-items: center; gap: 0.35rem; height: 3.12rem; flex: 0 1 3.12rem; min-height: 2.5rem; background: var(--paper); border-radius: 0.8rem; padding: 0 0.4rem 0 0.45rem; box-shadow: 0 0.1rem 0.3rem rgba(23, 52, 40, 0.08); }
+#boardList { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.28rem; flex: 1; min-height: 0; }
+/* 한 사람 = 두 줄: (직급 그림) 이름 · 점수 / 직급 · 다음 직급까지 · 점수 버튼. 맨 아래 가는 줄이 다음 직급까지의 진행 바 */
+#boardList li { position: relative; display: grid; grid-template-columns: 1.7rem minmax(0, 1fr) auto; grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); align-items: center; column-gap: 0.35rem; height: 3.05rem; flex: 0 1 3.05rem; min-height: 2.8rem; background: var(--paper); border-radius: 0.8rem; padding: 0.1rem 0.4rem 0.26rem 0.4rem; box-shadow: 0 0.1rem 0.3rem rgba(23, 52, 40, 0.08); }
 #boardList li.new { animation: pop-in 0.3s ease; }
 #boardList li.off { opacity: 0.55; }
 #boardList li.lead { background: var(--gold-soft); box-shadow: inset 0 0 0 0.12rem var(--gold); }
-#boardList li.bd-empty { height: auto; flex: 1; justify-content: center; text-align: center; background: transparent; box-shadow: none; border: 0.15rem dashed var(--ivory-3); color: var(--walnut-soft); font-size: 1.05rem; line-height: 1.7; }
-.bd-emoji { width: 1.9rem; flex: none; text-align: center; font-size: 1.5rem; line-height: 1; }
-.bd-who { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 0.05rem; }
-.bd-name { font-family: var(--font-title); font-weight: 400; font-size: 1.08rem; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.bd-rank { font-size: 0.66rem; line-height: 1.2; color: var(--walnut-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.bd-rank i { font-style: normal; color: var(--terra-dark); }
-.bd-n { flex: none; min-width: 2.5rem; display: flex; justify-content: flex-end; font-size: 1.3rem; }
-.bd-gain { position: absolute; right: 7.3rem; top: -0.5rem; font-family: var(--font-title); font-size: 1.05rem; background: var(--green); color: #fff; padding: 0.05em 0.5em; border-radius: 999px; animation: pop-in 0.3s ease; z-index: 1; }
+#boardList li.bd-empty { display: flex; height: auto; flex: 1; justify-content: center; text-align: center; background: transparent; box-shadow: none; border: 0.15rem dashed var(--ivory-3); color: var(--walnut-soft); font-size: 1.05rem; line-height: 1.7; }
+.bd-emoji { grid-row: 1 / 3; grid-column: 1; text-align: center; font-size: 1.45rem; line-height: 1; }
+.bd-name { grid-row: 1; grid-column: 2; min-width: 0; font-family: var(--font-title); font-weight: 400; font-size: 1.05rem; line-height: 1.15; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bd-n { grid-row: 1; grid-column: 3; justify-self: end; display: flex; align-items: center; font-size: 1.1rem; line-height: 1; color: var(--terra-dark); }
+.bd-rank { grid-row: 2; grid-column: 2; min-width: 0; font-size: 0.64rem; line-height: 1.2; color: var(--walnut-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bd-rank i { font-style: normal; font-weight: 700; color: var(--terra-dark); }
+.bd-adj { grid-row: 2; grid-column: 3; display: flex; gap: 0.16rem; }
+.bd-adj .adj { font-size: 0.68rem; min-width: 2.2em; height: 1.65em; padding: 0 0.25em; }
+/* 진행 바: 칸의 아래 테두리를 따라 채워진다(둥근 모서리에 맞춰 잘리게 감싼다) */
+.bd-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 0.8rem; border-radius: 0 0 0.8rem 0.8rem; overflow: hidden; pointer-events: none; }
+.bd-bar::before { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 0.2rem; background: var(--ivory-3); }
+.bd-bar i { position: absolute; left: 0; bottom: 0; height: 0.2rem; border-radius: 0 999px 999px 0; background: linear-gradient(90deg, var(--terra), var(--gold)); transition: width 0.5s ease; }
+.bd-bar.max i { background: var(--gold); border-radius: 0; }
+.bd-gain { position: absolute; right: 4.6rem; top: -0.45rem; font-family: var(--font-title); font-size: 1.05rem; background: var(--green); color: #fff; padding: 0.05em 0.5em; border-radius: 999px; animation: pop-in 0.3s ease; z-index: 1; }
 .bd-gain.down { background: var(--walnut-soft); }
-.bd-adj { flex: none; display: flex; gap: 0.22rem; }
 .bd-kick { position: absolute; left: -0.35rem; top: -0.35rem; width: 1.25rem; height: 1.25rem; border: 0; border-radius: 50%; background: var(--walnut-soft); color: #fff; font-size: 0.65rem; line-height: 1; display: none; place-items: center; padding: 0; }
 #boardList li:hover .bd-kick { display: grid; }
-.rank-key { display: flex; justify-content: center; align-items: center; gap: 0.45rem; font-size: 0.82rem; color: var(--walnut); font-family: var(--font-title); }
+.rank-key { display: flex; justify-content: center; align-items: center; gap: 0.45rem; font-size: 0.82rem; line-height: 1.2; color: var(--walnut); font-family: var(--font-title); }
 .rank-key b { font-weight: 400; margin-right: 0.15em; }
 .rank-key i { font-style: normal; color: var(--walnut-soft); }
+/* 점수 기준 한 줄(관리자용) */
+.score-guide { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 0.55em; font-size: 0.66rem; line-height: 1.4; color: var(--walnut); white-space: nowrap; }
+.score-guide b { font-family: var(--font-title); font-weight: 400; color: var(--terra-dark); }
 
-/* −1 / +1 : 관리자가 스티커를 주는 버튼(보드·게임 화면 공통) */
+/* −5 / +5 / +10 / +15 : 관리자가 솔로력 점수를 주는 버튼(순위판·게임 화면 공통) */
 .adj { border: 0; border-radius: 999px; min-width: 2.15em; height: 1.75em; padding: 0 0.35em; font-family: var(--font-title); font-size: 0.78rem; line-height: 1; white-space: nowrap; transition: transform 0.08s ease; }
 .adj:active { transform: scale(0.9); }
 .adj.plus { background: var(--green); color: #fff; box-shadow: 0 0.14em 0 #1f5a37; }
 .adj.minus { background: var(--paper); color: var(--walnut-soft); box-shadow: inset 0 0 0 0.1em var(--ivory-3); }
+/* 이 화면에서 줄 점수(문항 점수·인정·베스트 답변) */
+.adj.plus.rec { background: var(--terra); box-shadow: 0 0.14em 0 var(--terra-dark), 0 0 0 0.14em var(--gold); }
 .achip { display: inline-flex; align-items: center; gap: 0.4em; background: var(--ivory-2); border-radius: 999px; padding: 0.24em 0.32em 0.24em 0.85em; font-size: 1.25rem; white-space: nowrap; animation: pop-in 0.25s ease backwards; }
 .achip b { font-family: var(--font-title); font-weight: 400; }
 .achip.off b { opacity: 0.55; }
 .achip .stk-n { font-size: 0.92em; color: var(--terra-dark); margin-right: 0.1em; }
 .achip .adj { font-size: 0.66em; }
+.achip .adj + .adj { margin-left: -0.15em; }
 .achip.big { font-size: 1.7rem; background: var(--paper); box-shadow: 0 0.2rem 0.6rem rgba(23, 52, 40, 0.12); }
 .adj-hint { flex: 1; text-align: center; font-size: 0.95rem; color: var(--walnut-soft); }
 .adj-hint b { color: var(--green); font-family: var(--font-title); font-weight: 400; }
@@ -121,6 +133,9 @@ body[data-phase='lobby'] #controls { display: none; }
 .q-title { font-family: var(--font-title); font-size: 2.1rem; color: var(--walnut-dark); flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .q-title b { color: var(--terra); font-weight: 400; }
 .q-count { font-size: 1.25rem; font-weight: 700; color: var(--walnut); background: var(--ivory-2); padding: 0.3em 0.9em; border-radius: 999px; white-space: nowrap; }
+/* 이 문항의 점수("해 봤다면 +10점") */
+.q-count.pt { font-size: 1.45rem; background: var(--gold-soft); box-shadow: inset 0 0 0 0.12rem var(--gold); color: var(--walnut-dark); }
+.q-count.pt b { font-family: var(--font-title); font-weight: 400; font-size: 1.25em; color: var(--terra); margin-left: 0.15em; }
 .foot-hint { text-align: center; font-family: var(--font-serif); font-size: 1.45rem; color: var(--walnut); flex: none; }
 .foot-hint em { font-style: normal; font-family: var(--font-title); color: var(--terra); }
 .view-btns { flex: none; display: flex; align-items: center; gap: 0.7rem; min-height: 2.6rem; }
@@ -159,6 +174,7 @@ body[data-phase='lobby'] #controls { display: none; }
 .sum-bar i { position: absolute; inset: 0 auto 0 0; background: var(--terra-soft); border-radius: 999px; transition: width 0.6s ease; }
 .sum-bar b { position: relative; font-family: var(--font-title); font-weight: 400; font-size: 1.45rem; color: var(--terra-dark); }
 .sum-bar b small { font-size: 0.6em; margin-left: 0.1em; }
+.sum-bar em { position: relative; font-style: normal; font-size: 0.95rem; font-weight: 700; color: var(--walnut-soft); margin-right: 0.6rem; white-space: nowrap; }
 .sum-list.two .achip, .best-list.two .achip { font-size: 1.05rem; }
 
 /* ── ② 솔로력 뽐내는 토크 ── */
@@ -182,16 +198,26 @@ button.deck-card:hover { transform: translateY(-0.3rem); }
 .tk-card p.xl { font-size: 3.8rem; }
 .tk-card p.lg { font-size: 3.1rem; }
 .tk-card p.md { font-size: 2.5rem; }
-.tk-panel { flex: none; height: 12.5rem; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.9rem; text-align: center; }
+.tk-panel { flex: none; height: 12.5rem; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.7rem; text-align: center; }
 .tk-ask { font-family: var(--font-title); font-size: 1.9rem; color: var(--walnut); }
 .tk-ask b { color: var(--terra); font-weight: 400; }
 .tk-ask small { font-family: var(--font-body); font-size: 0.55em; color: var(--walnut-soft); margin-left: 0.5em; }
 .tk-names { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.6rem; }
-.tk-name { font-size: 1.5rem; padding: 0.45em 1em; background: var(--paper); box-shadow: inset 0 0 0 0.14rem var(--green), 0 0.2rem 0 var(--green-soft); white-space: nowrap; }
-.tk-name small { display: block; font-size: 0.48em; color: var(--walnut-soft); opacity: 1; }
-.tk-speaker { display: flex; align-items: baseline; justify-content: center; gap: 0.8rem; font-family: var(--font-title); font-size: 2rem; color: var(--walnut); white-space: nowrap; }
-.tk-speaker b { font-weight: 400; font-size: 5rem; line-height: 1.1; color: var(--terra); }
-.tk-mic { font-size: 3.6rem; }
+/* 지원자 이름 버튼: 앞의 동그라미 숫자는 지원한 순서 */
+.tk-name { font-size: 1.5rem; padding: 0.4em 0.9em 0.4em 0.5em; background: var(--paper); box-shadow: inset 0 0 0 0.14rem var(--green), 0 0.2rem 0 var(--green-soft); white-space: nowrap; display: inline-flex; align-items: center; gap: 0.4em; }
+.tk-name i { flex: none; font-style: normal; width: 1.5em; height: 1.5em; border-radius: 50%; background: var(--green); color: #fff; display: grid; place-items: center; font-size: 0.8em; line-height: 1; }
+.tk-name small { font-size: 0.5em; color: var(--walnut-soft); opacity: 1; }
+.tk-name.off { opacity: 0.5; }
+.tk-name.manual { padding-left: 0.9em; box-shadow: inset 0 0 0 0.12rem var(--ivory-3); color: var(--walnut); }
+.tk-names.many .tk-name { font-size: 1.15rem; }
+.tk-ask small b { color: var(--terra-dark); font-family: var(--font-title); font-weight: 400; }
+.tk-speaker { display: flex; align-items: baseline; justify-content: center; gap: 0.8rem; font-family: var(--font-title); font-size: 1.8rem; color: var(--walnut); white-space: nowrap; }
+.tk-speaker b { font-weight: 400; font-size: 3.6rem; line-height: 1.1; color: var(--terra); }
+.tk-mic { font-size: 2.6rem; }
+.tk-panel > .achip { flex: none; }
+.tk-queue { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.45rem; font-size: 1rem; color: var(--walnut-soft); font-weight: 700; white-space: nowrap; }
+.tk-queue .tk-name { font-size: 1rem; }
+.tk-queue em { font-style: normal; }
 .tk-vote { display: flex; flex-direction: column; align-items: center; gap: 1rem; }
 .tk-meter { display: flex; align-items: center; gap: 1.2rem; font-size: 1.3rem; color: var(--walnut); white-space: nowrap; }
 .tk-yes { font-family: var(--font-title); font-size: 2.6rem; background: var(--terra); color: #fff; padding: 0.15em 0.8em; border-radius: 999px; }
@@ -346,7 +372,7 @@ body[data-game='award'] #side > :not(#controls) { display: none; }
 .rule-row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; font-size: 1.2rem; font-weight: 700; padding: 0.2rem 0; }
 .rule-row.fixed b { color: var(--walnut-soft); font-weight: 500; }
 .rule-row input, .rule-row select { font: inherit; font-size: 1.15rem; border: 0.14rem solid var(--ivory-3); border-radius: 0.6rem; background: var(--ivory); padding: 0.25em 0.5em; color: var(--walnut-dark); outline: none; }
-.rule-row input { width: 5.2rem; text-align: center; font-family: var(--font-title); font-size: 1.4rem; }
+.rule-row input { width: 6rem; text-align: center; font-family: var(--font-title); font-size: 1.4rem; }
 .rule-row input:focus, .rule-row select:focus { border-color: var(--walnut); }
 .ed-status { flex: none; min-height: 2.4rem; font-size: 1rem; line-height: 1.5; border-radius: 0.7rem; padding: 0.45rem 0.9rem; background: var(--green-soft); color: #1f5a37; font-weight: 700; }
 .ed-status.bad { background: var(--terra-soft); color: var(--terra-dark); }

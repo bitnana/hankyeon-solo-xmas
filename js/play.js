@@ -1,6 +1,6 @@
 // 한켠 솔로 크리스마스 · 참가자(휴대폰) 화면
 // TV(방장)가 보내 주는 상태(state)에 맞춰 화면을 그리고, 누른 것을 TV에 보낸다.
-// 스티커를 주는 버튼은 여기에 없다(관리자 TV에서만 준다).
+// 솔로력 점수를 주는 버튼은 여기에 없다(관리자 TV에서만 준다).
 import { $, $$, esc, cleanText, sizeClass, peerId, newPeer, keepAwake, letItSnow, flySanta } from './common.js';
 import { ART } from './art.js';
 import { NEXT_INFO } from './next.js';
@@ -300,7 +300,8 @@ function renderNet() {
 const logo = '<div class="logo"><span>한켠</span><b>솔로 크리스마스</b></div>';
 const hero = (inner, art = true) => `<div class="hero">${art ? `<div class="hero-art">${ART.squad()}</div>` : ''}${logo}${inner}</div>`;
 const tv = '<p class="tv-hint">📺 TV 화면을 봐 주세요</p>';
-const stk = (n) => `<span class="stk-n"><i class="stk" aria-hidden="true"></i>${n}</span>`;
+/** 솔로력 점수 표시: 빨간 '솔' 딱지 + 숫자 + 점 */
+const stk = (n) => `<span class="stk-n"><i class="stk" aria-hidden="true"></i><span>${n}<small>점</small></span></span>`;
 const rankOf = (i) => (S.ranks[i] || S.ranks[0]);
 
 /** 맨 처음 화면: 이름 입력(주소에 방 코드가 없으면 방 코드도). 맨 아래에 관리자 모드 버튼. */
@@ -317,7 +318,7 @@ function viewForm() {
       ${joinErr ? `<p class="err">${esc(joinErr)}</p>` : ''}
       <button class="btn btn-primary btn-block">입대하기 🫡</button>
     </form>
-    <p class="fine">모두 <b>🌱 솔로 인턴</b>으로 시작해요. 솔로 스티커를 모으면 승진!<br>중간에 끊겨도 같은 이름으로 다시 들어오면 그대로 이어져요.</p>`)
+    <p class="fine">모두 <b>🌱 솔로 인턴</b>으로 시작해요. 솔로력 점수를 쌓으면 승진!<br>중간에 끊겨도 같은 이름으로 다시 들어오면 그대로 이어져요.</p>`)
     + '<a class="admin-link" href="host.html">🔒 관리자 모드</a>';
 }
 
@@ -332,19 +333,19 @@ function viewStopped() {
   return hero(`<p class="sub">${esc(stopped)}</p><button class="btn btn-primary btn-block" data-act="reload">다시 들어가기</button>`, false);
 }
 
-/** 내 직급 카드: 직급, 스티커 수, 다음 승진까지 */
+/** 내 직급 카드: 직급, 솔로력 점수, 다음 승진까지 */
 function rankCard() {
   const r = rankOf(S.you.rank);
   const next = S.ranks[S.you.rank + 1];
   const from = r.need;
-  const pct = next ? Math.round(((S.you.stickers - from) / (next.need - from)) * 100) : 100;
+  const pct = next ? Math.round(((S.you.score - from) / (next.need - from)) * 100) : 100;
   return `<div class="rank-card r${S.you.rank}">
     <div class="rank-emoji">${r.emoji}</div>
     <div class="rank-title">${esc(r.title)}</div>
     <div class="rank-name">${esc(S.you.name)}</div>
-    <div class="rank-stk">솔로 스티커 ${stk(S.you.stickers)}<small>장</small></div>
+    <div class="rank-stk">솔로력 ${stk(S.you.score)}</div>
     <div class="rank-bar"><i style="width:${Math.max(0, Math.min(100, pct))}%"></i></div>
-    <p class="rank-next">${next ? `${next.emoji} ${esc(next.title)}까지 <b>${next.need - S.you.stickers}장</b>` : '최고 직급 달성! 👏'}</p>
+    <p class="rank-next">${next ? `${next.emoji} ${esc(next.title)}까지 <b>${next.need - S.you.score}점</b>` : '최고 직급 달성! 👏'}</p>
   </div>`;
 }
 
@@ -380,7 +381,7 @@ function viewCheckCollect() {
 function viewCheckReveal() {
   const q = S.q;
   return `<div class="center">
-    <span class="qno">문항 ${q.n}/${q.total}</span>
+    <span class="qno">문항 ${q.n}/${q.total}${q.pt ? ` · ${q.pt}점` : ''}</span>
     <div class="card big"><p class="card-text ${sizeClass(q.text, [[12, 'lg'], [99, 'md']])}">${esc(q.text)}</p></div>
     <div class="mine ${q.did ? 'yes' : 'no'}">${q.did === null ? '체크를 제출하지 않았어요' : q.did ? '나는 해봤다 ✅' : '나는 아직 🙅'}</div>
     <p class="count-line">해 본 사람 <b>${q.count}</b>명</p>
@@ -394,13 +395,21 @@ function viewCheckSum() {
   return `<div class="center">
     <div class="big-emoji">🧾</div>
     <h1>나의 <b>혼자력</b></h1>
-    <p class="count-line">${q.mine === null ? '체크를 제출하지 않았어요' : `${q.total}개 중 <b>${q.mine}</b>개`}</p>
+    <p class="count-line">${q.mine === null ? '체크를 제출하지 않았어요' : `${q.total}개 중 <b>${q.mine}</b>개${q.sum ? ` <small>· 문항 점수 ${q.sum}점</small>` : ''}`}</p>
     ${tv}
   </div>`;
 }
 
 function talkCard(q) {
   return `<div class="card big talk"><p class="card-text ${sizeClass(q.text, [[20, 'lg'], [99, 'md']])}">${esc(q.text)}</p></div>`;
+}
+
+/** "🙋 제가 얘기할게요" 버튼. 지원한 뒤에는 몇 번째인지와 취소 버튼을 보여 준다. */
+function volBox(q) {
+  return q.vol
+    ? `<div class="mine yes">🙋 지원 완료! ${q.vol}번째예요</div>
+       <button class="btn btn-ghost btn-block vol-off" data-act="tvol" data-on="0">지원 취소</button>`
+    : '<button class="btn btn-primary btn-block vol-on" data-act="tvol" data-on="1">🙋 제가 얘기할게요</button>';
 }
 
 function viewTalk() {
@@ -411,14 +420,15 @@ function viewTalk() {
       <p class="sub">${q.left ? `토크 카드를 뽑는 중… (남은 카드 ${q.left}장)` : '카드를 모두 뽑았어요!'}</p>${tv}</div>`;
   }
   if (ph === 'talk-card') {
-    return `<div class="center"><span class="qno">토크 카드</span>${talkCard(q)}<p class="sub">누가 말할까요? 🎲</p>${tv}</div>`;
+    return `<div class="center"><span class="qno">토크 카드</span>${talkCard(q)}
+      <p class="sub">이 주제로 얘기하고 싶은 분!${q.nVol ? ` <small>(지금 ${q.nVol}명 지원)</small>` : ''}</p>
+      ${volBox(q)}${tv}</div>`;
   }
   if (ph === 'talk-speak') {
     return `<div class="center"><span class="qno">토크 카드</span>${talkCard(q)}
       ${q.isSpeaker
-    ? `<div class="mine yes">🎤 내 차례! 썰을 풀어 주세요</div>
-         ${q.canPass ? '<button class="btn btn-ghost btn-block" data-act="tpass">🙅 패스 카드 쓰기 <small>(1번만)</small></button>' : '<p class="fine">패스 카드는 이미 썼어요. 말로 부탁해 보세요 😉</p>'}`
-    : `<p class="sub"><b>${esc(q.speaker)}</b> 님이 썰 푸는 중…<br>잘 듣고, 끝나면 투표해요!</p>`}
+    ? '<div class="mine yes">🎤 내 차례! 이야기해 주세요</div>'
+    : `<p class="sub"><b>${esc(q.speaker)}</b> 님이 이야기하는 중…<br>다음 차례에 얘기하고 싶다면 눌러 주세요.</p>${volBox(q)}`}
     </div>`;
   }
   if (ph === 'talk-vote') {
@@ -436,7 +446,7 @@ function viewTalk() {
   return `<div class="center"><span class="qno">투표 결과</span>${talkCard(q)}
     <div class="stamp ${q.ok ? 'ok' : 'no'}">${q.ok ? '인정!' : '아쉽…'}</div>
     <p class="count-line"><b>${esc(q.speaker)}</b> 님 · 👍 인정 <b>${q.yes}</b>명 <small>/ ${q.n}명</small></p>
-    ${tv}
+    ${q.isSpeaker ? tv : volBox(q)}
   </div>`;
 }
 
@@ -491,7 +501,7 @@ function viewAward() {
       <div class="art-mid">${ART.award()}</div>
       <p class="sub">${q.winners.length > 1 ? '공동 1등!' : '오늘의 솔로 1등'}</p>
       <h1 class="winner">${q.winners.map(esc).join(' · ')}</h1>
-      <p class="count-line">솔로 스티커 <b>${q.top}</b>장</p>
+      <p class="count-line">솔로력 <b>${q.top}</b>점</p>
       ${q.isWinner ? '<div class="mine yes">🏆 축하해요! 내가 1등!</div>' : '<p class="sub">큰 박수! 👏</p>'}
     </div>`;
   }
@@ -555,7 +565,7 @@ function render() {
   if (S) {
     const r = rankOf(S.you.rank);
     $('#topName').textContent = S.you.name;
-    const h = `<span class="top-rank">${r.emoji} ${esc(r.title)}</span>${stk(S.you.stickers)}`;
+    const h = `<span class="top-rank">${r.emoji} ${esc(r.title)}</span>${stk(S.you.score)}`;
     if ($('#topRank')._html !== h) { $('#topRank')._html = h; $('#topRank').innerHTML = h; }
   }
   renderNet();
@@ -590,8 +600,12 @@ app.addEventListener('click', (e) => {
     if (!send({ t: 'tvote', v: b.dataset.v })) return toast('연결을 확인하는 중이에요. 잠시 뒤 다시 눌러 주세요.');
     q.my = b.dataset.v;
     render();
-  } else if (act === 'tpass') {
-    if (!send({ t: 'tpass' })) toast('연결을 확인하는 중이에요.');
+  } else if (act === 'tvol') {
+    const on = b.dataset.on === '1';
+    if (!send({ t: 'tvol', on })) return toast('연결을 확인하는 중이에요. 잠시 뒤 다시 눌러 주세요.');
+    q.vol = on ? (q.nVol || 0) + 1 : 0; // TV의 확인을 기다리지 않고 바로 표시한다(순서는 TV가 곧 다시 알려 준다)
+    if (navigator.vibrate) navigator.vibrate(40);
+    render();
   } else if (act === 'bpick') {
     if (!send({ t: 'bpick', v: b.dataset.v })) return toast('연결을 확인하는 중이에요. 잠시 뒤 다시 눌러 주세요.');
     q.my = b.dataset.v;

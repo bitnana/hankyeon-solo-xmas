@@ -1,5 +1,5 @@
 // 솔로 크리스마스 기능 테스트: TV 1대 + 휴대폰 5대(실제 PeerJS 연결)
-// 입장 → 관리자 편집 → 스티커 수동 지급·승진 → ①②③ → 재접속 → 시상식 → 전체 리셋
+// 입장 → 관리자 편집 → 솔로력 점수(+5/+10/+15/−5)·승진 → ①②(지원자 토크)③ → 재접속 → 시상식 → 전체 리셋 → 예전(v1) 저장값 이어받기
 import { setup, sleep, join, ADMIN_PASSWORD, overflow } from './lib.mjs';
 
 const T = await setup({ port: 8792, shots: 'docs/shots', base: process.env.BASE_URL });
@@ -34,12 +34,14 @@ try {
   check('맞는 비밀번호(기본 1234)로 들어가면 방 코드 4자리가 열린다', /^\d{4}$/.test(code) && ADMIN_PASSWORD === '1234', code);
 
   const g = (fn, arg) => tv.evaluate(fn, arg);
-  const stickers = () => g(() => Object.fromEntries(window.__solo.G.players.map((p) => [p.name, p.stickers])));
+  const scores = () => g(() => Object.fromEntries(window.__solo.G.players.map((p) => [p.name, p.score])));
   const rankOf = (name) => g((n) => { const p = window.__solo.G.players.find((x) => x.name === n); return window.__solo.ranks()[p.rank].title; }, name);
   const waitPhase = (ph) => tv.waitForFunction((x) => window.__solo.G.phase === x, ph, { timeout: 15000 });
   const closePromo = async () => { if (await tv.locator('#promo:not([hidden])').count()) await tv.keyboard.press('Escape'); };
   const next = async () => { await closePromo(); await sleep(420); await tv.keyboard.press('Space'); await sleep(200); };
-  const boardBtn = (name, kind) => tv.locator(`#boardList li:has(.bd-name:text-is("${name}")) .adj.${kind}`);
+  /** 순위판에서 그 사람의 점수 버튼(d: −5 / 5 / 10 / 15) */
+  const boardBtn = (name, d) => tv.locator(`#boardList li:has(.bd-name:text-is("${name}")) .adj[data-d="${d}"]`);
+  const boardRow = (name) => tv.locator(`#boardList li:has(.bd-name:text-is("${name}"))`);
   const pWait = (page, ph) => page.waitForFunction((x) => window.__play.S && window.__play.S.phase === x, ph, { timeout: 15000 });
   const promoCount = () => g(() => window.__solo.promoLog.length);
 
@@ -58,11 +60,18 @@ try {
   for (const [i, p] of phones.entries()) if (i) await join(p.page, BASE, code, NAMES[i]);
   await tv.waitForFunction(() => window.__solo.G.players.filter((p) => p.connected).length === 5);
   check('TV에 5명 접속', true);
-  check('모두 🌱 솔로 인턴, 스티커 0장으로 시작', await g(() => window.__solo.G.players.every((p) => p.rank === 0 && p.stickers === 0)));
-  check('휴대폰에 내 직급 "솔로 인턴"과 스티커 0장 표시', (await A.textContent('.rank-title')).includes('솔로 인턴') && (await A.textContent('.rank-stk')).includes('0'));
-  check('TV 스티커 보드에 5명과 직급이 보인다', await tv.locator('#boardList li[data-pid]').count() === 5 && (await tv.locator('#boardList .bd-rank').allTextContents()).every((t) => t.includes('솔로 인턴')));
-  check('TV(관리자)에는 사람마다 −1 / +1 버튼이 있다', await tv.locator('#boardList .adj.plus').count() === 5 && await tv.locator('#boardList .adj.minus').count() === 5);
-  check('휴대폰에는 스티커 버튼이 없다', await A.locator('.adj, [data-act="adj"]').count() === 0);
+  check('모두 🌱 솔로 인턴, 솔로력 0점으로 시작', await g(() => window.__solo.G.players.every((p) => p.rank === 0 && p.score === 0)));
+  const myCard = (await A.textContent('.rank-stk')).replace(/\s+/g, ' ').trim();
+  check('휴대폰에 내 직급 "솔로 인턴"과 "솔로력 0점" 표시', (await A.textContent('.rank-title')).includes('솔로 인턴') && myCard === '솔로력 0점' && (await A.textContent('.rank-next')).includes('솔로 대리까지 20점'), myCard);
+  const rankTexts = await tv.locator('#boardList .bd-rank').allTextContents();
+  check('TV 솔로력 순위판에 5명 · 직급 · 다음 직급까지 남은 점수("대리까지 20점") · 진행 바', await tv.locator('#boardList li[data-pid]').count() === 5 && rankTexts.every((t) => t.includes('솔로 인턴') && t.includes('대리까지 20점')) && await tv.locator('#boardList .bd-bar').count() === 5 && (await tv.textContent('.side-h')).trim() === '솔로력 순위', rankTexts[0]);
+  const btnTexts = await boardRow('불주먹').locator('.adj').allTextContents();
+  check('TV(관리자)에는 사람마다 −5 / +5 / +10 / +15 버튼이 있다', btnTexts.join(' ') === '−5 +5 +10 +15' && await tv.locator('#boardList .adj').count() === 20, btnTexts.join(' '));
+  const guide = (await tv.textContent('#scoreGuide')).replace(/\s+/g, ' ').trim();
+  check('점수 버튼 근처(순위판 아래)에 점수 기준이 한 줄로 보인다', guide.includes('① 문항 5·10·15') && guide.includes('② 썰 +10 · 인정! +10') && guide.includes('③ 베스트 +10') && await tv.locator('#scoreGuide').isVisible(), guide);
+  check('직급 기준 표시: 🌱0 › 💼20 › 🎩50 › 👑100점', (await tv.textContent('#rankKey')).replace(/\s/g, '') === '🌱0›💼20›🎩50›👑100점', (await tv.textContent('#rankKey')).replace(/\s/g, ''));
+  check('휴대폰에는 점수 버튼이 없다', await A.locator('.adj, [data-act="adj"]').count() === 0);
+  check('어디에도 "스티커"라는 말이 남아 있지 않다(TV · 휴대폰)', !(await tv.textContent('body')).includes('스티커') && !(await A.textContent('body')).includes('스티커'));
   const dup = await T.newPhone('중복');
   await dup.page.goto(`${BASE}/play.html?room=${code}`);
   await dup.page.fill('#nameInput', NAMES[1]);
@@ -250,18 +259,26 @@ try {
   nr = await nres();
   check('투표 마감 → 휴대폰은 원래 화면(대기)으로, TV 결과는 그대로 남는다', closed.phones === 0 && closed.status.includes('참여 2명') && closed.status.includes('불참 1명') && closed.btn === 'next?' && closed.again.includes('다시 열기') && nr.yes.names.join() === '불주먹,루돌프' && nr.wait.n === '2명', JSON.stringify(closed));
   await tv.click('#nxClose');
-  check('next? 창을 여닫고 투표해도 방·참가자·스티커는 그대로', await g(() => window.__solo.G.phase) === 'lobby' && await g(() => window.__solo.G.code) === code && await g(() => window.__solo.G.players.filter((p) => p.connected && p.stickers === 0).length) === 5);
+  check('next? 창을 여닫고 투표해도 방·참가자·점수는 그대로', await g(() => window.__solo.G.phase) === 'lobby' && await g(() => window.__solo.G.code) === code && await g(() => window.__solo.G.players.filter((p) => p.connected && p.score === 0).length) === 5);
 
   // ───────── 2. 관리자: 문항·기준 편집 ─────────
   step('2. 관리자 모드: 문항·직급 기준 편집');
   await tv.click('[data-act="ed-open"]');
   await tv.waitForSelector('#editor:not([hidden])');
   const checkText = await tv.inputValue('#edText');
-  check('체크리스트 기본 문항 11개(구성안)', checkText.split('\n').length === 11 && checkText.includes('고깃집 혼밥') && checkText.includes('크리스마스에 혼자 외출'));
-  await tv.fill('#edText', checkText + '\n혼자 노래방에서 100점');
+  const checkLines = checkText.split('\n');
+  check('체크리스트 기본 문항 12개, "항목 | 점수" 형식(여행은 당일치기 10점 · 1박 이상 15점 두 줄)', checkLines.length === 12 && checkLines.includes('고깃집 혼밥 | 10') && checkLines.includes('혼자 영화관 | 5') && checkLines.includes('혼자 당일치기 여행 | 10') && checkLines.includes('혼자 1박 이상 여행 | 15') && !checkText.includes('당일치기 /'), checkLines.slice(0, 2).join(' / '));
+  const PTS = { 5: ['혼자 영화관', '혼자 코인노래방', '케이크 1인분 사서 혼자 축하', '생일을 혼자 셀프 축하'], 10: ['고깃집 혼밥', '혼자 놀이공원·전시', '혼술집 (바·포차)', '혼자 당일치기 여행', '크리스마스에 혼자 외출'], 15: ['혼자 1박 이상 여행', '혼자 캠핑', '혼자 뷔페·오마카세'] };
+  const defPts = await g(() => Object.fromEntries(window.__solo.itemsOf('check').map((x, i) => [x, window.__solo.checkPts()[i]])));
+  check('기본 문항 점수: 5점 4개 · 10점 5개 · 15점 3개', Object.entries(PTS).every(([pt, list]) => list.every((x) => defPts[x] === Number(pt))) && Object.keys(defPts).length === 12, JSON.stringify(defPts));
+  await tv.fill('#edText', checkText + '\n혼자 볼링 | 7');
+  await tv.click('[data-act="ed-save"]');
+  check('점수가 틀린 줄(5점 단위가 아님)은 저장되지 않는다', await tv.locator('#edStatus.bad').count() === 1 && await g(() => window.__solo.itemsOf('check').length) === 12, (await tv.textContent('#edStatus')).trim());
+  await tv.fill('#edText', checkText.replace('혼자 캠핑 | 15', '혼자 캠핑 | 10') + '\n혼자 노래방에서 100점');
+  check('편집 창 아래에 문항 수와 합계 점수', (await tv.textContent('#edStatus')).includes('13개') && (await tv.textContent('#edStatus')).includes('115점'), (await tv.textContent('#edStatus')).trim());
   await shot(tv, '02-tv-editor-check');
   await tv.click('[data-act="ed-save"]');
-  check('체크리스트 문항 추가 저장 → 12개', await g(() => window.__solo.itemsOf('check').length) === 12);
+  check('체크리스트 문항 추가 저장 → 13개 · 점수를 안 적은 줄은 5점 · 고친 점수(캠핑 15 → 10) 반영', await g(() => window.__solo.itemsOf('check').length) === 13 && await g(() => { const i = window.__solo.itemsOf('check'); const p = window.__solo.checkPts(); return p[i.indexOf('혼자 노래방에서 100점')] === 5 && p[i.indexOf('혼자 캠핑')] === 10; }));
 
   await tv.click('[data-act="ed-tab"][data-v="talk"]');
   const talkText = await tv.inputValue('#edText');
@@ -282,65 +299,71 @@ try {
   check('밸런스 문항 추가 저장 → 7개', await g(() => window.__solo.itemsOf('bal').length) === 7);
 
   await tv.click('[data-act="ed-tab"][data-v="rules"]');
-  check('직급 기준 기본값 3 / 6 / 10', (await tv.locator('#edRules [data-rank]').evaluateAll((els) => els.map((e) => e.value))).join('/') === '3/6/10');
-  await tv.fill('[data-rank="0"]', '5');
-  await tv.fill('[data-rank="1"]', '4');
+  check('직급 기준 기본값 20 / 50 / 100점', (await tv.locator('#edRules [data-rank]').evaluateAll((els) => els.map((e) => e.value))).join('/') === '20/50/100' && (await tv.textContent('#edRules')).includes('필요한 솔로력 점수'));
+  await tv.fill('[data-rank="0"]', '50');
+  await tv.fill('[data-rank="1"]', '40');
   await tv.click('[data-act="ed-save"]');
-  check('순서가 안 맞는 직급 기준(5 → 4)은 저장되지 않는다', await tv.locator('#edStatus.bad').count() === 1 && await g(() => window.__solo.ranks().map((r) => r.need).join('/')) === '0/3/6/10');
-  await tv.fill('[data-rank="0"]', '2');
-  await tv.fill('[data-rank="1"]', '4');
-  await tv.fill('[data-rank="2"]', '7');
+  check('순서가 안 맞는 직급 기준(50 → 40)은 저장되지 않는다', await tv.locator('#edStatus.bad').count() === 1 && await g(() => window.__solo.ranks().map((r) => r.need).join('/')) === '0/20/50/100');
+  await tv.fill('[data-rank="0"]', '10');
+  await tv.fill('[data-rank="1"]', '20');
+  await tv.fill('[data-rank="2"]', '35');
   await tv.selectOption('#talkNeed', '2');
   await shot(tv, '02-tv-editor-rules');
   await tv.click('[data-act="ed-save"]');
-  check('직급 기준을 2 / 4 / 7로 수정', await g(() => window.__solo.ranks().map((r) => r.need).join('/')) === '0/2/4/7');
+  check('직급 기준을 10 / 20 / 35점으로 수정', await g(() => window.__solo.ranks().map((r) => r.need).join('/')) === '0/10/20/35');
   check('토크 "인정!" 기준을 2명 이상으로 수정', await g(() => window.__solo.needFor(4)) === 2 && await g(() => window.__solo.needFor(7)) === 2);
   await tv.click('[data-act="ed-close"]');
-  check('보드의 직급 기준 표시가 바뀐다', (await tv.textContent('#rankKey')).replace(/\s/g, '').includes('💼2'));
-  await A.waitForFunction(() => window.__play.S.ranks[1].need === 2);
-  check('휴대폰의 다음 승진 안내도 바뀐다(대리까지 2장)', (await A.textContent('.rank-next')).includes('2장'));
+  check('순위판의 직급 기준 표시가 바뀐다', (await tv.textContent('#rankKey')).replace(/\s/g, '').includes('💼10›🎩20›👑35점') && (await boardRow('불주먹').locator('.bd-rank').textContent()).includes('대리까지 10점'));
+  await A.waitForFunction(() => window.__play.S.ranks[1].need === 10);
+  check('휴대폰의 다음 승진 안내도 바뀐다(대리까지 10점)', (await A.textContent('.rank-next')).includes('10점'));
 
-  // ───────── 3. 스티커 수동 지급 · 승진 ─────────
-  step('3. 스티커 −1 / +1 (관리자) 과 승진 연출');
-  await boardBtn('불주먹', 'plus').click();
-  check('보드의 +1 → 스티커 1장', (await stickers())['불주먹'] === 1);
-  check('+1 표시가 보드에 뜬다', await tv.locator('#boardList .bd-gain.up').count() === 1);
+  // ───────── 3. 솔로력 점수 버튼 · 승진 ─────────
+  step('3. 솔로력 점수 +5 / +10 / +15 / −5 (관리자) 와 승진 연출 — 기준을 10 / 20 / 35점으로 고친 상태');
+  await boardBtn('불주먹', 5).click();
+  check('순위판의 +5 → 솔로력 5점', (await scores())['불주먹'] === 5 && (await boardRow('불주먹').locator('.bd-n').textContent()).trim() === '5점');
+  check('+5 표시가 순위판에 뜬다', await tv.locator('#boardList .bd-gain.up').count() === 1 && (await tv.textContent('#boardList .bd-gain.up')).trim() === '+5');
+  const half = await boardRow('불주먹').evaluate((li) => ({ text: li.querySelector('.bd-rank').textContent.trim(), bar: li.querySelector('.bd-bar i').style.width }));
+  check('남은 점수와 진행 바가 바뀐다("대리까지 5점" · 바 50%)', half.text.includes('대리까지 5점') && half.bar === '50%', JSON.stringify(half));
   await sleep(900);
   check('기준에 못 미치면 승진 없음', await promoCount() === 0 && await rankOf('불주먹') === '솔로 인턴');
-  await boardBtn('불주먹', 'plus').click();
+  await boardBtn('불주먹', 5).click();
   await tv.waitForSelector('#promo:not([hidden])', { timeout: 5000 });
   const promoText = await tv.textContent('#promo');
-  check('기준(2장)을 넘으면 TV에 "승진!" 연출', promoText.includes('승진!') && promoText.includes('불주먹') && promoText.includes('솔로 대리'), promoText.replace(/\s+/g, ' ').trim().slice(0, 60));
+  check('기준(10점)을 넘으면 TV에 "승진!" 연출', promoText.includes('승진!') && promoText.includes('불주먹') && promoText.includes('솔로 대리'), promoText.replace(/\s+/g, ' ').trim().slice(0, 60));
   await A.waitForSelector('#promo:not([hidden])', { timeout: 5000 });
   check('승진한 사람 휴대폰에도 승진 알림', (await A.textContent('#promo')).includes('솔로 대리'));
   check('다른 사람 휴대폰에는 승진 알림이 없다', await B.locator('#promo:not([hidden])').count() === 0);
   await shot(tv, '03-tv-promo');
   await shot(A, '03-phone-promo');
-  check('보드·휴대폰의 직급이 솔로 대리로 바뀐다', await rankOf('불주먹') === '솔로 대리' && (await tv.textContent('#boardList li.lead .bd-rank')).includes('솔로 대리') && (await A.textContent('#topRank')).includes('솔로 대리'));
+  check('순위판·휴대폰의 직급이 솔로 대리로 바뀐다', await rankOf('불주먹') === '솔로 대리' && (await tv.textContent('#boardList li.lead .bd-rank')).includes('솔로 대리') && (await A.textContent('#topRank')).replace(/\s+/g, ' ').includes('솔로 대리') && (await A.textContent('#topRank')).includes('10점'));
   await tv.keyboard.press('Space');
   check('승진 연출 중 스페이스바는 연출만 닫는다(게임은 그대로)', await tv.locator('#promo[hidden]').count() === 1 && await g(() => window.__solo.G.phase) === 'lobby');
-  await boardBtn('불주먹', 'minus').click();
+  await boardBtn('불주먹', -5).click();
   await sleep(900);
-  check('−1 → 스티커 1장, 직급은 다시 인턴(연출 없음)', (await stickers())['불주먹'] === 1 && await rankOf('불주먹') === '솔로 인턴' && await promoCount() === 1);
-  await boardBtn('혼밥왕', 'minus').click();
-  check('0장에서 −1 을 눌러도 0장', (await stickers())['혼밥왕'] === 0);
+  check('−5 → 5점, 직급은 다시 인턴(연출 없음)', (await scores())['불주먹'] === 5 && await rankOf('불주먹') === '솔로 인턴' && await promoCount() === 1);
+  await boardBtn('혼밥왕', -5).click();
+  check('0점에서 −5 를 눌러도 0점(0 아래로 내려가지 않는다)', (await scores())['혼밥왕'] === 0);
   // 잘못 눌렀다 바로 되돌리면 승진 연출이 뜨지 않는다
-  await boardBtn('불주먹', 'plus').click();
-  await boardBtn('불주먹', 'minus').click();
+  await boardBtn('불주먹', 5).click();
+  await boardBtn('불주먹', -5).click();
   await sleep(1100);
-  check('+1 을 잘못 눌렀다 바로 −1 하면 승진 연출이 뜨지 않는다', await promoCount() === 1 && await tv.locator('#promo[hidden]').count() === 1);
-  await B.waitForFunction(() => window.__play.S.players.find((p) => p.name === '불주먹').stickers === 1);
-  check('휴대폰에도 스티커 수가 전달된다', true);
+  check('+5 를 잘못 눌렀다 바로 −5 하면 승진 연출이 뜨지 않는다', await promoCount() === 1 && await tv.locator('#promo[hidden]').count() === 1);
+  // +10 · +15 버튼(산타는 뒤 순서에 영향이 없게 다시 0점으로 돌려 둔다)
+  const tenFifteen = await g(() => { const s = window.__solo; const p = s.G.players.find((x) => x.name === '산타'); const b = (d) => document.querySelector(`#boardList li[data-pid="${p.id}"] .adj[data-d="${d}"]`); b(10).click(); const a = p.score; b(-5).click(); b(-5).click(); b(15).click(); const c = p.score; b(-5).click(); b(-5).click(); b(-5).click(); return [a, c, p.score]; });
+  await sleep(1100);
+  check('+10 은 10점, +15 는 15점씩 오른다(산타: 10 → 0 → 15 → 0)', tenFifteen.join() === '10,15,0' && await promoCount() === 1, tenFifteen.join());
+  await B.waitForFunction(() => window.__play.S.players.find((p) => p.name === '불주먹').score === 5);
+  check('휴대폰에도 점수가 전달된다', true);
 
   // ───────── 4. ① 혼자 어디까지 해봤어? ─────────
   step('4. ① 혼자 어디까지 해봤어?');
-  const before1 = await stickers();
+  const before1 = await scores();
   await tv.click('[data-act="start-game"][data-v="check"]');
   await waitPhase('chk-collect');
   await A.waitForSelector('.chk-item');
-  check('휴대폰에 체크리스트 12문항(추가한 문항 포함)', await A.locator('.chk-item').count() === 12 && (await A.textContent('.chk-list')).includes('혼자 노래방에서 100점'));
+  check('휴대폰에 체크리스트 13문항(추가한 문항 포함)', await A.locator('.chk-item').count() === 13 && (await A.textContent('.chk-list')).includes('혼자 노래방에서 100점'));
   await shot(A, '04-phone-check');
-  const picks = { 0: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], 1: [0, 1, 2], 2: [0], 3: [] };
+  const picks = { 0: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], 1: [0, 1, 2], 2: [0], 3: [] };
   for (const [k, list] of Object.entries(picks)) {
     const p = phones[k].page;
     for (const i of list) await p.click(`.chk-item[data-i="${i}"]`);
@@ -383,7 +406,8 @@ try {
   await shot(B, '04-phone-check-sent');
   await next();
   await waitPhase('chk-reveal');
-  check('문항을 한 개씩 보여 준다(1/12)', (await tv.textContent('.q-no')).includes('1/12') && (await tv.textContent('.chk-text')).includes('고깃집 혼밥'));
+  check('문항을 한 개씩 보여 준다(1/13)', (await tv.textContent('.q-no')).includes('1/13') && (await tv.textContent('.chk-text')).includes('혼자 영화관'));
+  check('TV 문항 옆에 그 문항의 점수("해 봤다면 +5점")', (await tv.textContent('.q-count.pt')).replace(/\s+/g, ' ').trim() === '해 봤다면 +5점', (await tv.textContent('.q-count.pt')).trim());
   check('"해 본 사람 3명" 표시', (await tv.textContent('.chk-count b')).trim() === '3');
   check('이름은 버튼을 누르기 전에는 가려져 있다', await tv.locator('.chk-names .achip').count() === 0 && await tv.locator('[data-act="chk-names"]').count() >= 1);
   await pWait(C, 'chk-reveal');
@@ -395,30 +419,41 @@ try {
   check('이름 공개 버튼 → 해 본 사람 이름 3명', (await tv.locator('.chk-names .achip b').allTextContents()).sort().join() === ['루돌프', '불주먹', '혼밥왕'].sort().join());
   await C.waitForSelector('.chips .chip');
   check('휴대폰에도 이름이 공개된다', await C.locator('.chips .chip').count() === 3);
-  check('체크 결과로 스티커가 자동 지급되지 않는다', JSON.stringify(await stickers()) === JSON.stringify(before1));
-  check('게임 화면의 이름 옆에 −1 / +1 버튼이 있다', await tv.locator('.chk-names .achip .adj.plus').count() === 3 && await tv.locator('.chk-names .achip .adj.minus').count() === 3);
+  check('체크 결과로 점수가 자동 지급되지 않는다', JSON.stringify(await scores()) === JSON.stringify(before1));
+  const chipBtns = await tv.locator('.chk-names .achip:has(b:text-is("루돌프")) .adj').evaluateAll((els) => els.map((e) => e.textContent.trim() + (e.classList.contains('rec') ? '*' : '')));
+  check('이름 옆에 그 문항 점수 버튼(+5, 강조)과 −5 버튼', chipBtns.join(' ') === '−5 +5*' && await tv.locator('.chk-names .achip .adj.plus').count() === 3, chipBtns.join(' '));
+  check('화면 아래에 점수 주는 방법 안내', (await tv.textContent('.adj-hint')).includes('+5') && (await tv.textContent('.adj-hint')).includes('−5'));
   await tv.click('.chk-names .achip:has(b:text-is("루돌프")) .adj.plus');
-  check('게임 화면의 +1 로 바로 스티커 지급 → 보드에 반영', (await stickers())['루돌프'] === 1 && (await tv.textContent('#boardList li:has(.bd-name:text-is("루돌프")) .bd-n')).trim() === '1');
+  check('게임 화면의 +5 로 바로 점수 지급 → 순위판에 반영', (await scores())['루돌프'] === 5 && (await boardRow('루돌프').locator('.bd-n').textContent()).trim() === '5점');
   await shot(tv, '04-tv-check-names');
   await shot(C, '04-phone-check-reveal');
   await next();
-  check('다음 문항으로 넘어간다(2/12)', (await tv.textContent('.q-no')).includes('2/12') && (await tv.textContent('.chk-count b')).trim() === '2');
+  check('다음 문항으로 넘어간다(2/13)', (await tv.textContent('.q-no')).includes('2/13') && (await tv.textContent('.chk-count b')).trim() === '2');
   await tv.keyboard.press('ArrowLeft');
   await sleep(200);
-  check('← 키로 이전 문항', (await tv.textContent('.q-no')).includes('1/12'));
-  for (let i = 0; i < 12; i++) await next();
+  check('← 키로 이전 문항', (await tv.textContent('.q-no')).includes('1/13'));
+  for (let i = 0; i < 9; i++) await next();
+  await tv.keyboard.press('Enter');
+  await tv.waitForSelector('.chk-names .achip');
+  const fifteen = { text: (await tv.textContent('.chk-text')).trim(), pt: (await tv.textContent('.q-count.pt')).replace(/\s+/g, ' ').trim(), btns: (await tv.locator('.chk-names .achip .adj').allTextContents()).join(' ') };
+  await C.waitForFunction(() => window.__play.S.q.n === 10);
+  check('15점 문항: TV에 "+15점", 이름 옆 버튼도 +15, 휴대폰에도 점수 표시', fifteen.text === '혼자 1박 이상 여행' && fifteen.pt === '해 봤다면 +15점' && fifteen.btns === '−5 +15' && (await C.textContent('.qno')).includes('15점'), JSON.stringify(fifteen));
+  await shot(tv, '04-tv-check-15');
+  for (let i = 0; i < 4; i++) await next();
   await waitPhase('chk-sum');
-  const sumRows = await tv.locator('.sum-row').evaluateAll((els) => els.map((e) => `${e.querySelector('.achip b').textContent}:${parseInt(e.querySelector('.sum-bar b').textContent, 10)}`));
-  check('마지막에 혼자력 순위(많이 해 본 순)', sumRows.join() === '불주먹:12,혼밥왕:4,루돌프:1,민지:0', sumRows.join());
+  const sumRows = await tv.locator('.sum-row').evaluateAll((els) => els.map((e) => `${e.querySelector('.achip b').textContent}:${e.querySelector('.sum-bar em').textContent.trim()}:${e.querySelector('.sum-bar b').textContent.trim()}`));
+  check('마지막에 혼자력 순위(체크한 문항 점수 합계 순, 개수도 표시)', sumRows.join() === '불주먹:13개:115점,혼밥왕:4개:20점,루돌프:1개:5점,민지:0개:0점', sumRows.join());
   await shot(tv, '04-tv-check-sum');
   await next();
   await waitPhase('lobby');
-  const after1 = await stickers();
-  check('① 이 끝나도 자동 지급 없음(관리자가 준 1장만 늘었다)', after1['루돌프'] === before1['루돌프'] + 1 && Object.keys(after1).filter((k) => k !== '루돌프').every((k) => after1[k] === before1[k]), JSON.stringify(after1));
+  const after1 = await scores();
+  check('① 이 끝나도 자동 지급 없음(관리자가 준 5점만 늘었다)', after1['루돌프'] === before1['루돌프'] + 5 && Object.keys(after1).filter((k) => k !== '루돌프').every((k) => after1[k] === before1[k]), JSON.stringify(after1));
 
   // ───────── 5. ② 솔로력 뽐내는 토크 ─────────
-  step('5. ② 솔로력 뽐내는 토크');
-  const before2 = await stickers();
+  step('5. ② 솔로력 뽐내는 토크: 지원자가 이야기 (패스·랜덤 없음)');
+  const before2 = await scores();
+  const volNames = () => tv.locator('.tk-names .tk-name, .tk-queue .tk-name').evaluateAll((els) => els.map((e) => `${e.querySelector('i') ? e.querySelector('i').textContent.trim() + '.' : ''}${[...e.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent.trim()).join('')}`));
+  const noTrace = async (page) => { const t = await page.textContent('body'); return !/랜덤|패스|지목|🎲/.test(t) && await page.locator('[data-act="tpass"], [data-act="talk-pass"]').count() === 0; };
   await tv.click('[data-act="start-game"][data-v="talk"]');
   await waitPhase('talk-deck');
   check('토크 카드 10장(추가한 카드 포함)이 뒤집혀 있다', await tv.locator('button.deck-card').count() === 10);
@@ -427,35 +462,50 @@ try {
   await waitPhase('talk-card');
   check('카드를 뽑으면 TV에 토크 주제가 보인다', (await tv.textContent('.tk-card')).includes('커플 사이에 끼어서 제일 민망했던 순간'));
   await pWait(B, 'talk-card');
-  check('휴대폰에도 토크 주제가 보인다', (await B.textContent('.card-text')).includes('커플 사이에 끼어서'));
+  check('휴대폰에도 토크 주제와 "🙋 제가 얘기할게요" 버튼', (await B.textContent('.card-text')).includes('커플 사이에 끼어서') && (await B.textContent('[data-act="tvol"][data-on="1"]')).trim() === '🙋 제가 얘기할게요');
+  check('지원자가 없으면 TV에 이름 버튼이 없고 안내만 보인다', await tv.locator('.tk-name').count() === 0 && (await tv.textContent('.tk-panel')).includes('아직 지원자가 없어요') && (await tv.textContent('#nextLabel')).includes('지원자 기다리는 중'));
+  check('패스·랜덤 흔적 없음(TV 카드 화면 · 휴대폰)', await noTrace(tv) && await noTrace(B));
+  await next(); // 지원자가 없을 때 스페이스바
+  check('지원자가 없으면 스페이스바를 눌러도 아무도 지정되지 않는다(랜덤 없음)', await g(() => window.__solo.G.phase) === 'talk-card' && await g(() => window.__solo.G.talk.speaker) === null);
+  await shot(tv, '05-tv-talk-card-empty');
+  await shot(B, '05-phone-talk-card');
+  // 지원: 혼밥왕 → 민지 → 불주먹 순서
+  for (const p of [B, D, A]) { await p.click('[data-act="tvol"][data-on="1"]'); await tv.waitForFunction((n) => document.querySelectorAll('.tk-names .tk-name').length === n, [B, D, A].indexOf(p) + 1); }
+  check('TV에 지원한 순서대로 이름이 보인다(1.혼밥왕 2.민지 3.불주먹)', (await volNames()).join() === '1.혼밥왕,2.민지,3.불주먹', (await volNames()).join());
+  await A.waitForSelector('.mine.yes');
+  check('지원한 휴대폰: "지원 완료! 3번째" + 지원 취소 버튼', (await A.textContent('.mine')).includes('지원 완료') && (await A.textContent('.mine')).includes('3번째') && await A.locator('[data-act="tvol"][data-on="0"]').count() === 1);
+  check('지원하지 않은 휴대폰에는 지원자 수가 보인다', (await C.textContent('.sub')).includes('3명 지원'));
+  await D.click('[data-act="tvol"][data-on="0"]');
+  await tv.waitForFunction(() => document.querySelectorAll('.tk-names .tk-name').length === 2);
+  await A.waitForFunction(() => window.__play.S.q.vol === 2);
+  check('지원 취소 → TV 목록에서 빠지고 뒤 사람 순서가 당겨진다(1.혼밥왕 2.불주먹)', (await volNames()).join() === '1.혼밥왕,2.불주먹' && (await A.textContent('.mine')).includes('2번째'), (await volNames()).join());
+  check('TV 진행 버튼이 "첫 지원자부터"로 바뀐다', (await tv.textContent('#nextLabel')).includes('첫 지원자부터'));
   await shot(tv, '05-tv-talk-card');
-  await tv.click('.tk-name:has-text("혼밥왕")');
+  await shot(A, '05-phone-talk-volunteered');
+  // 관리자가 이름을 눌러 지정(순서와 상관없이 고를 수 있다)
+  await tv.click('.tk-names .tk-name:has-text("불주먹")');
   await waitPhase('talk-speak');
-  check('말할 사람 지정', (await tv.textContent('.tk-speaker b')).trim() === '혼밥왕');
-  await B.waitForSelector('[data-act="tpass"]');
-  check('말할 사람 휴대폰에 "내 차례"와 패스 버튼', (await B.textContent('.mine')).includes('내 차례'));
-  check('다른 사람 휴대폰에는 누가 말하는지 표시(패스 버튼 없음)', (await C.textContent('.sub')).includes('혼밥왕') && await C.locator('[data-act="tpass"]').count() === 0);
+  check('관리자가 이름을 누르면 "지금 이야기하는 사람"으로 지정', (await tv.textContent('.tk-speaker b')).trim() === '불주먹' && (await volNames()).join() === '1.혼밥왕' && (await tv.textContent('.tk-queue')).includes('다음 지원자'));
+  await A.waitForFunction(() => window.__play.S.q.isSpeaker);
+  check('지정된 사람 휴대폰에 "내 차례"', (await A.textContent('.mine')).includes('내 차례'));
+  check('다른 사람 휴대폰에는 누가 이야기하는지 + 다음 차례 지원 버튼', (await C.textContent('.sub')).includes('불주먹') && await C.locator('[data-act="tvol"][data-on="1"]').count() === 1 && (await B.textContent('.mine')).includes('1번째'));
+  check('패스·랜덤 흔적 없음(TV 이야기 화면 · 말하는 사람 휴대폰)', await noTrace(tv) && await noTrace(A));
+  const spBtns = (await tv.locator('.tk-panel > .achip .adj').allTextContents()).join(' ');
+  check('이야기하는 사람 옆에 점수 버튼 4개, 아래에 기준 안내(썰 +10 · 인정! +10)', spBtns === '−5 +5 +10 +15' && (await tv.textContent('.adj-hint')).includes('썰 하나 이야기하면 +10'), spBtns);
   await shot(tv, '05-tv-talk-speak');
-  await shot(B, '05-phone-talk-speaker');
-  await B.click('[data-act="tpass"]');
-  await waitPhase('talk-card');
-  check('휴대폰에서 패스 → 다시 말할 사람 고르기', await g(() => window.__solo.G.players.find((p) => p.name === '혼밥왕').pass) === 1 && await g(() => window.__solo.G.talk.speaker) === null);
-  await tv.click('.tk-name:has-text("혼밥왕")');
-  await waitPhase('talk-speak');
-  await pWait(B, 'talk-speak');
-  await B.waitForFunction(() => window.__play.S.q.isSpeaker);
-  check('패스 카드는 휴대폰에서 한 번만 쓸 수 있다', await B.locator('[data-act="tpass"]').count() === 0);
-  await tv.click('[data-act="talk-pass"]');
-  await waitPhase('talk-card');
-  check('TV의 패스 버튼은 언제나 된다', await g(() => window.__solo.G.players.find((p) => p.name === '혼밥왕').pass) === 2);
-  await next(); // 랜덤 지목
-  await waitPhase('talk-speak');
-  const sp1 = await g(() => window.__solo.G.players.find((p) => p.id === window.__solo.G.talk.speaker).name);
-  check('랜덤 지목 → 접속한 사람 중 한 명', NAMES.includes(sp1), sp1);
+  await shot(A, '05-phone-talk-speaker');
+  await shot(C, '05-phone-talk-listening');
   await tv.click('[data-act="talk-unpick"]');
   await waitPhase('talk-card');
-  await tv.click('.tk-name:has-text("불주먹")');
+  check('지정 취소 → 그 사람은 지원 목록 맨 앞으로 돌아간다', (await volNames()).join() === '1.불주먹,2.혼밥왕', (await volNames()).join());
+  await next(); // 첫 지원자부터
   await waitPhase('talk-speak');
+  check('스페이스바(첫 지원자부터) → 맨 앞 지원자가 이야기', (await tv.textContent('.tk-speaker b')).trim() === '불주먹');
+  await tv.click('.tk-panel > .achip .adj[data-d="10"]');
+  check('썰 하나 +10 (이야기 화면의 버튼)', (await scores())['불주먹'] === before2['불주먹'] + 10);
+  await tv.waitForSelector('#promo:not([hidden])', { timeout: 5000 });
+  check('게임 화면에서 준 점수로도 승진 연출(불주먹 15점 → 솔로 대리)', (await tv.textContent('#promo')).includes('불주먹') && await rankOf('불주먹') === '솔로 대리');
+  await closePromo();
   await next(); // 인정 투표 시작
   await waitPhase('talk-vote');
   await B.waitForSelector('[data-act="tvote"]');
@@ -473,20 +523,31 @@ try {
   await waitPhase('talk-result'); // 모두 투표하면 자동 마감
   check('모두 투표하면 자동으로 결과', true);
   check('인정 2명 ≥ 기준 2명 → "인정!" 도장', (await tv.textContent('.tk-stamp')).includes('인정') && (await tv.textContent('.tk-score b')).trim() === '2');
-  check('토크 인정 결과로 스티커가 자동 지급되지 않는다', JSON.stringify(await stickers()) === JSON.stringify(before2));
+  check('토크 인정 결과로 점수가 자동 지급되지 않는다', (await scores())['불주먹'] === before2['불주먹'] + 10);
   await pWait(B, 'talk-result');
   check('휴대폰에도 인정 수 결과', (await B.textContent('.count-line')).includes('2') && (await B.textContent('.stamp')).includes('인정'));
   await shot(tv, '05-tv-talk-result');
   await shot(B, '05-phone-talk-result');
-  await tv.click('.tk-result .achip .adj.plus');
-  check('결과 화면의 +1 로 말한 사람에게 스티커 지급', (await stickers())['불주먹'] === before2['불주먹'] + 1);
+  check('"인정!"이면 결과 화면의 +10 버튼이 강조된다', await tv.locator('.tk-result .achip .adj.rec').count() === 1 && (await tv.textContent('.tk-result .achip .adj.rec')).trim() === '+10');
+  await tv.click('.tk-result .achip .adj[data-d="10"]');
+  check('"인정!" +10 추가 (결과 화면의 버튼)', (await scores())['불주먹'] === before2['불주먹'] + 20);
   await tv.waitForSelector('#promo:not([hidden])', { timeout: 5000 });
-  check('게임 화면에서 준 스티커로도 승진 연출(불주먹 2장 → 솔로 대리)', (await tv.textContent('#promo')).includes('불주먹') && await rankOf('불주먹') === '솔로 대리');
+  check('25점 → 🎩 솔로 부장(기준 20점)', (await tv.textContent('#promo .promo-to')).includes('솔로 부장'));
   await closePromo();
-  await tv.click('[data-act="talk-again"]');
+  // 결과 화면에서 다음 사람이 지원 → 같은 카드로 이어서
+  await C.click('[data-act="tvol"][data-on="1"]');
+  await tv.waitForFunction(() => window.__solo.G.talk.queue.length === 2);
+  check('결과 화면에서도 지원할 수 있고, TV 진행 버튼이 "다음 지원자"가 된다', (await tv.textContent('#nextLabel')).includes('다음 지원자'));
+  await next();
   await waitPhase('talk-card');
-  check('같은 카드로 한 명 더', (await tv.textContent('.tk-card')).includes('커플 사이에 끼어서') && (await tv.textContent('.tk-name:has-text("불주먹")')).includes('1번 말함'));
-  await tv.click('.tk-name:has-text("루돌프")');
+  check('끝나면 다음 사람: 같은 카드 · 남은 지원자(1.혼밥왕 2.루돌프)', (await tv.textContent('.tk-card')).includes('커플 사이에 끼어서') && (await volNames()).join() === '1.혼밥왕,2.루돌프', (await volNames()).join());
+  await next();
+  await waitPhase('talk-speak');
+  check('다음 지원자(혼밥왕)가 이야기', (await tv.textContent('.tk-speaker b')).trim() === '혼밥왕');
+  await tv.click('[data-act="talk-done"]');
+  await waitPhase('talk-card');
+  check('투표 없이 이야기 끝 → 다음 지원자를 기다린다', (await volNames()).join() === '1.루돌프' && await g(() => window.__solo.G.talk.spoke[window.__solo.G.players.find((p) => p.name === '혼밥왕').id]) === 1);
+  await tv.click('.tk-names .tk-name:has-text("루돌프")');
   await waitPhase('talk-speak');
   await next();
   await waitPhase('talk-vote');
@@ -496,10 +557,24 @@ try {
   await tv.waitForFunction(() => Object.keys(window.__solo.G.talk.votes).length === 2);
   await next(); // 다 안 눌렀어도 진행자가 마감
   await waitPhase('talk-result');
-  check('진행자가 직접 마감 · 인정 1명 < 기준 2명 → "아쉽…"', (await tv.textContent('.tk-stamp')).includes('아쉽') && (await tv.textContent('.tk-score b')).trim() === '1');
-  await next();
+  check('진행자가 직접 마감 · 인정 1명 < 기준 2명 → "아쉽…"(+10 강조 없음)', (await tv.textContent('.tk-stamp')).includes('아쉽') && (await tv.textContent('.tk-score b')).trim() === '1' && await tv.locator('.tk-result .achip .adj.rec').count() === 0);
+  await next(); // 지원자가 더 없으면 다음 카드
   await waitPhase('talk-deck');
   check('쓴 카드는 다시 뽑을 수 없다(남은 카드 9/10)', await tv.locator('button.deck-card').count() === 9 && await tv.locator('.deck-card.used').count() === 1 && (await tv.textContent('.q-count')).replace(/\s/g, '').includes('9/10'));
+  // 휴대폰 대신 말로 지원한 사람은 관리자가 직접 지정할 수 있다
+  await next(); // 아무거나 뽑기(카드만 고른다)
+  await waitPhase('talk-card');
+  check('카드를 새로 뽑으면 지원 목록은 비어 있다', await tv.locator('.tk-name').count() === 0 && await g(() => window.__solo.G.talk.speaker) === null);
+  await tv.click('[data-act="talk-manual"]');
+  check('"직접 지정"을 펼치면 연결된 5명 이름이 나온다', await tv.locator('.tk-name.manual').count() === 5);
+  await shot(tv, '05-tv-talk-manual');
+  await tv.click('.tk-name.manual:has-text("민지")');
+  await waitPhase('talk-speak');
+  check('말로 지원한 사람을 직접 지정', (await tv.textContent('.tk-speaker b')).trim() === '민지');
+  await tv.click('[data-act="talk-done"]');
+  await waitPhase('talk-card');
+  await tv.click('[data-act="talk-next"]');
+  await waitPhase('talk-deck');
   await tv.click('[data-act="lobby"]');
   await waitPhase('lobby');
   // 직급·인정 기준을 기본값으로 되돌린다 → 인정 기준은 과반
@@ -507,13 +582,16 @@ try {
   await tv.click('[data-act="ed-tab"][data-v="rules"]');
   await tv.click('[data-act="ed-reset"]');
   await tv.click('[data-act="ed-close"]');
-  check('기본값으로 되돌리기 → 직급 기준 3 / 6 / 10, 직급도 다시 계산', await g(() => window.__solo.ranks().map((r) => r.need).join('/')) === '0/3/6/10' && await rankOf('불주먹') === '솔로 인턴');
+  check('기본값으로 되돌리기 → 직급 기준 20 / 50 / 100점, 직급도 다시 계산(불주먹 25점 → 솔로 대리)', await g(() => window.__solo.ranks().map((r) => r.need).join('/')) === '0/20/50/100' && await rankOf('불주먹') === '솔로 대리' && (await scores())['불주먹'] === 25);
   await tv.click('[data-act="start-game"][data-v="talk"]');
   await waitPhase('talk-deck');
-  check('토크를 다시 시작하면 하던 카드 더미가 이어진다', await tv.locator('.deck-card.used').count() === 1);
+  check('토크를 다시 시작하면 하던 카드 더미가 이어진다', await tv.locator('.deck-card.used').count() === 2);
   await next(); // 아무거나 뽑기
   await waitPhase('talk-card');
-  await tv.click('.tk-name:has-text("민지")');
+  await D.waitForSelector('[data-act="tvol"][data-on="1"]');
+  await D.click('[data-act="tvol"][data-on="1"]');
+  await tv.waitForSelector('.tk-names .tk-name');
+  await tv.click('.tk-names .tk-name:has-text("민지")');
   await waitPhase('talk-speak');
   await next();
   await waitPhase('talk-vote');
@@ -530,7 +608,7 @@ try {
 
   // ───────── 6. ③ 솔로 밸런스 게임 ─────────
   step('6. ③ 솔로 밸런스 게임');
-  const before3 = await stickers();
+  const before3 = await scores();
   await tv.click('[data-act="start-game"][data-v="bal"]');
   await waitPhase('bal-pick');
   await A.waitForSelector('[data-act="bpick"]');
@@ -554,7 +632,7 @@ try {
   await shot(tv, '06-tv-bal-show');
   await tv.keyboard.press('Enter');
   await tv.waitForSelector('.bal-who .achip');
-  check('이름 보기 → 고른 사람 이름과 −1 / +1 버튼', await tv.locator('.bal-card.a .achip').count() === 2 && await tv.locator('.bal-card.b .achip').count() === 3 && await tv.locator('.bal-who .adj.plus').count() === 5);
+  check('이름 보기 → 고른 사람 이름과 −5 / +10 버튼', await tv.locator('.bal-card.a .achip').count() === 2 && await tv.locator('.bal-card.b .achip').count() === 3 && (await tv.locator('.bal-card.a .achip >> nth=0').locator('.adj').allTextContents()).join(' ') === '−5 +10' && await tv.locator('.bal-who .adj.plus').count() === 5);
   await shot(tv, '06-tv-bal-names');
   await shot(A, '06-phone-bal-show');
   await next();
@@ -579,11 +657,12 @@ try {
   await waitPhase('bal-bestres');
   const rows = await tv.locator('.best-row').evaluateAll((els) => els.map((e) => `${e.querySelector('.achip b').textContent}:${parseInt(e.querySelector('.sum-bar b').textContent, 10)}${e.classList.contains('win') ? '*' : ''}`));
   check('득표 결과: 불주먹 3표(1등) · 혼밥왕 2표', rows[0] === '불주먹:3*' && rows[1] === '혼밥왕:2', rows.join());
-  check('베스트 답변 득표로 스티커가 자동 지급되지 않는다', JSON.stringify(await stickers()) === JSON.stringify(before3));
+  check('베스트 답변 득표로 점수가 자동 지급되지 않는다', JSON.stringify(await scores()) === JSON.stringify(before3));
+  check('1등 이름 옆 +10 버튼이 강조되고, 아래에 기준 안내(베스트 답변 +10)', await tv.locator('.best-row.win .achip .adj.rec').count() === 1 && await tv.locator('.best-row:not(.win) .achip .adj.rec').count() === 0 && (await tv.textContent('.adj-hint')).includes('베스트 답변 +10'));
   await pWait(A, 'bal-bestres');
   check('1등 휴대폰에 "내가 베스트 답변"', (await A.textContent('.mine')).includes('베스트'));
   await tv.click('.best-row.win .achip .adj.plus');
-  check('득표 결과 화면의 +1 로 1등에게 스티커 지급', (await stickers())['불주먹'] === before3['불주먹'] + 1);
+  check('득표 결과 화면의 +10 으로 베스트 답변에게 점수 지급', (await scores())['불주먹'] === before3['불주먹'] + 10);
   await shot(tv, '06-tv-bal-bestres');
   await shot(A, '06-phone-bal-bestres');
   await next();
@@ -624,46 +703,64 @@ try {
   await waitPhase('lobby');
 
   // ───────── 7. 승진 여러 단계 ─────────
-  step('7. 승진: 대리 → 부장 → 명예회장');
+  step('7. 승진: 20점 대리 → 50점 부장 → 100점 명예회장 (100점을 넘어도 계속 쌓인다)');
   const logBefore = await promoCount();
-  // 불주먹은 밸런스 득표 화면의 +1 로 이미 3장이 됐다(기준 3 / 6 / 10)
   const myPromos = () => g(() => window.__solo.promoLog.filter((x) => x.name === '불주먹').map((x) => x.to));
-  check('3장 → 💼 솔로 대리', (await stickers())['불주먹'] === 3 && await rankOf('불주먹') === '솔로 대리' && (await myPromos()).pop() === '솔로 대리');
-  for (let i = 3; i < 6; i++) await boardBtn('불주먹', 'plus').click();
+  const row = (name) => boardRow(name).evaluate((li) => ({ n: li.querySelector('.bd-n').textContent.trim(), text: li.querySelector('.bd-rank').textContent.replace(/\s+/g, ' ').trim(), bar: li.querySelector('.bd-bar i').style.width, max: li.querySelector('.bd-bar').classList.contains('max') }));
+  // 불주먹은 밸런스 득표 화면의 +10 으로 35점이 됐다(기준 20 / 50 / 100)
+  let r1 = await row('불주먹');
+  check('35점 = 💼 솔로 대리 · "부장까지 15점" · 진행 바 50%', (await scores())['불주먹'] === 35 && await rankOf('불주먹') === '솔로 대리' && r1.n === '35점' && r1.text === '솔로 대리 · 부장까지 15점' && r1.bar === '50%', JSON.stringify(r1));
+  await boardBtn('불주먹', 10).click();
+  await sleep(900);
+  check('45점은 아직 대리(승진 없음)', await rankOf('불주먹') === '솔로 대리' && await promoCount() === logBefore);
+  await boardBtn('불주먹', 5).click();
   await tv.waitForSelector('#promo:not([hidden])', { timeout: 5000 });
-  check('6장 → 🎩 솔로 부장', (await tv.textContent('#promo .promo-to')).includes('솔로 부장') && await rankOf('불주먹') === '솔로 부장');
+  check('50점 → 🎩 솔로 부장', (await tv.textContent('#promo .promo-to')).includes('솔로 부장') && await rankOf('불주먹') === '솔로 부장' && (await scores())['불주먹'] === 50);
   await closePromo();
-  for (let i = 6; i < 10; i++) await boardBtn('불주먹', 'plus').click();
+  for (const d of [15, 15, 15]) await boardBtn('불주먹', d).click();
+  await sleep(900);
+  r1 = await row('불주먹');
+  check('95점은 아직 부장 · "명예회장까지 5점"', await rankOf('불주먹') === '솔로 부장' && r1.text === '솔로 부장 · 명예회장까지 5점' && r1.bar === '90%', JSON.stringify(r1));
+  await boardBtn('불주먹', 5).click();
   await tv.waitForSelector('#promo:not([hidden])', { timeout: 5000 });
-  check('10장 → 👑 솔로 명예회장', (await tv.textContent('#promo .promo-to')).includes('솔로 명예회장') && await rankOf('불주먹') === '솔로 명예회장');
+  check('100점 → 👑 솔로 명예회장', (await tv.textContent('#promo .promo-to')).includes('솔로 명예회장') && await rankOf('불주먹') === '솔로 명예회장' && (await scores())['불주먹'] === 100);
   await shot(tv, '07-tv-promo-top');
   await closePromo();
   check('승진은 직급이 오를 때마다 한 번씩', await promoCount() === logBefore + 2 && (await myPromos()).slice(-2).join() === '솔로 부장,솔로 명예회장');
+  await boardBtn('불주먹', 15).click();
+  await sleep(900);
+  r1 = await row('불주먹');
+  check('100점을 넘어도 계속 쌓인다(115점 · 명예회장 그대로 · 승진 연출 없음)', (await scores())['불주먹'] === 115 && r1.n === '115점' && r1.text.includes('최고 직급') && r1.max && r1.bar === '100%' && await promoCount() === logBefore + 2, JSON.stringify(r1));
   // 두 명이 거의 동시에 승진하면 한 화면에 같이 보여 준다
-  await g(() => { for (const n of ['혼밥왕', '민지']) { const p = window.__solo.G.players.find((x) => x.name === n); while (p.stickers < 3) window.__solo.adjust(p.id, 1); } });
+  await g(() => { for (const n of ['혼밥왕', '민지']) { const p = window.__solo.G.players.find((x) => x.name === n); while (p.score < 20) window.__solo.adjust(p.id, 10); } });
   await tv.waitForSelector('#promo .promo-box.many', { timeout: 5000 });
   check('여러 명이 함께 승진하면 한 화면에 함께 축하', await tv.locator('#promo .promo-row').count() === 2);
   await shot(tv, '07-tv-promo-many');
   await closePromo();
-  await A.waitForFunction(() => window.__play.S.you.rank === 3);
+  const order = await tv.locator('#boardList .bd-name').allTextContents();
+  check('순위판은 점수 높은 순(100점을 넘은 점수도 순위에 반영)', order[0] === '불주먹' && order.slice(1, 3).sort().join() === '민지,혼밥왕' && order[3] === '루돌프', order.join());
+  await A.waitForFunction(() => window.__play.S.you.rank === 3 && window.__play.S.you.score === 115);
   await A.click('#promo').catch(() => {});
-  check('휴대폰 직급 카드: 솔로 명예회장 · 10장', (await A.textContent('.rank-title')).includes('명예회장') && (await A.textContent('.rank-stk')).includes('10'));
+  check('휴대폰 직급 카드: 솔로 명예회장 · 솔로력 115점', (await A.textContent('.rank-title')).includes('명예회장') && (await A.textContent('.rank-stk')).replace(/\s+/g, ' ').trim() === '솔로력 115점' && (await A.textContent('.rank-next')).includes('최고 직급'));
+  await C.waitForFunction(() => window.__play.S.you.score === 5);
+  check('다른 휴대폰: 솔로 인턴 · 솔로력 5점 · "솔로 대리까지 15점"', (await C.textContent('.rank-stk')).replace(/\s+/g, ' ').trim() === '솔로력 5점' && (await C.textContent('.rank-next')).includes('솔로 대리까지 15점'));
   await shot(tv, '07-tv-lobby-ranks');
   await shot(A, '07-phone-lobby-top');
+  await shot(C, '07-phone-lobby-intern');
 
   // ───────── 8. 재접속 ─────────
   step('8. 새로고침 · 재접속');
-  const beforeReload = await stickers();
+  const beforeReload = await scores();
   await C.reload();
   await C.waitForSelector('.rank-card', { timeout: 30000 });
-  check('휴대폰을 새로고침해도 이름을 다시 묻지 않고 스티커가 그대로', (await C.textContent('.rank-name')).includes('루돌프') && (await C.textContent('.rank-stk')).includes(String(beforeReload['루돌프'])));
+  check('휴대폰을 새로고침해도 이름을 다시 묻지 않고 점수가 그대로', (await C.textContent('.rank-name')).includes('루돌프') && (await C.textContent('.rank-stk')).includes(String(beforeReload['루돌프'])));
   // 예전 버전이 저장해 둔 상태(2차 투표 칸이 없는 저장값)로 열려도 깨지지 않는지 함께 본다
   const votesBefore = await g(() => JSON.stringify(window.__solo.G.next.votes));
-  await tv.evaluate(() => { const s = JSON.parse(localStorage.getItem('solo-xmas-host-v1')); delete s.next; localStorage.setItem('solo-xmas-host-v1', JSON.stringify(s)); });
+  await tv.evaluate(() => { const s = JSON.parse(localStorage.getItem('solo-xmas-host-v2')); delete s.next; localStorage.setItem('solo-xmas-host-v2', JSON.stringify(s)); });
   await tv.reload();
   await tv.waitForFunction(() => window.__solo && window.__solo.G.players.filter((p) => p.connected).length === 5, null, { timeout: 60000 });
-  check('TV를 새로고침해도 참가자·스티커·방 코드가 그대로이고 휴대폰이 다시 붙는다', JSON.stringify(await stickers()) === JSON.stringify(beforeReload) && await g(() => window.__solo.G.code) === code);
-  check('TV를 새로고침해도 고친 문항이 남아 있다', await g(() => window.__solo.itemsOf('check').length) === 12);
+  check('TV를 새로고침해도 참가자·점수·방 코드가 그대로이고 휴대폰이 다시 붙는다', JSON.stringify(await scores()) === JSON.stringify(beforeReload) && await g(() => window.__solo.G.code) === code);
+  check('TV를 새로고침해도 고친 문항이 남아 있다', await g(() => window.__solo.itemsOf('check').length) === 13);
   check('2차 투표 칸이 없는 예전 저장값으로 열려도 정상(투표는 비어 있고 닫힌 상태)', votesBefore !== '{}' && await g(() => JSON.stringify(window.__solo.G.next)) === '{"open":false,"votes":{}}' && (await tv.textContent('#nextBtn')).trim() === 'next?');
   // 투표를 열어 둔 채 새 게임을 시작하면 자동으로 마감된다
   await tv.click('#nextBtn');
@@ -690,17 +787,17 @@ try {
   await shot(tv, '09-tv-award-drum');
   await waitPhase('award-show');
   await sleep(900);
-  check('드럼롤 뒤 스티커 1등 한 명을 크게 공개', (await tv.textContent('.award-name')).trim() === '불주먹' && (await tv.textContent('.award-label')).includes('1등') && (await tv.textContent('.award-sub')).includes('10'));
+  check('드럼롤 뒤 솔로력 1등 한 명을 크게 공개(솔로력 115점)', (await tv.textContent('.award-name')).trim() === '불주먹' && (await tv.textContent('.award-label')).includes('1등') && (await tv.textContent('.award-sub')).replace(/\s+/g, ' ').includes('솔로력 115점'), (await tv.textContent('.award-sub')).replace(/\s+/g, ' ').trim());
   const big = await tv.evaluate(() => document.querySelector('.award-name').getBoundingClientRect().height / innerHeight);
   check('1등 이름이 화면에 크게 나온다', big > 0.12, `화면 높이의 ${(big * 100).toFixed(0)}%`);
   await pWait(A, 'award-show');
-  check('1등 휴대폰에 축하, 다른 휴대폰에 1등 이름', (await A.textContent('#app')).includes('내가 1등') && (await B.textContent('.winner')).includes('불주먹') && !(await B.textContent('#app')).includes('내가 1등'));
+  check('1등 휴대폰에 축하와 점수, 다른 휴대폰에 1등 이름', (await A.textContent('#app')).includes('내가 1등') && (await A.textContent('.count-line')).replace(/\s+/g, ' ').includes('솔로력 115점') && (await B.textContent('.winner')).includes('불주먹') && !(await B.textContent('#app')).includes('내가 1등'));
   await shot(tv, '09-tv-award-show');
   await shot(A, '09-phone-award-winner');
   await next();
   await waitPhase('lobby');
   // 동점
-  for (let i = (await stickers())['혼밥왕']; i < 10; i++) await boardBtn('혼밥왕', 'plus').click();
+  await g(() => { const s = window.__solo; const p = s.G.players.find((x) => x.name === '혼밥왕'); let left = 115 - p.score; while (left > 0) { const d = left >= 15 ? 15 : left >= 10 ? 10 : 5; s.adjust(p.id, d); left -= d; } });
   await sleep(900);
   await closePromo();
   await sleep(300);
@@ -740,9 +837,9 @@ try {
   await tv.click('[data-act="reset"]');
   await tv.click('[data-act="cf-yes"]');
   await tv.waitForFunction(() => window.__solo.G.players.length === 0);
-  check('리셋 → 참가자·스티커·게임 기록이 모두 지워진다', await g(() => !window.__solo.G.check && !window.__solo.G.talk && !window.__solo.G.bal && window.__solo.G.phase === 'lobby') && await tv.locator('#boardList li[data-pid]').count() === 0);
+  check('리셋 → 참가자·점수·게임 기록이 모두 지워진다', await g(() => !window.__solo.G.check && !window.__solo.G.talk && !window.__solo.G.bal && window.__solo.G.phase === 'lobby') && await tv.locator('#boardList li[data-pid]').count() === 0);
   check('리셋하면 2차 투표 결과도 지워진다', await g(() => JSON.stringify(window.__solo.G.next)) === '{"open":false,"votes":{}}');
-  check('방 코드와 고친 문항은 그대로', await g(() => window.__solo.G.code) === code && await g(() => window.__solo.itemsOf('check').length) === 12 && await g(() => window.__solo.G.epoch) !== epoch);
+  check('방 코드와 고친 문항은 그대로', await g(() => window.__solo.G.code) === code && await g(() => window.__solo.itemsOf('check').length) === 13 && await g(() => window.__solo.G.epoch) !== epoch);
   await A.waitForSelector('#nameForm', { timeout: 20000 });
   await A.waitForSelector('.reset-note');
   check('휴대폰은 첫 화면(이름 입력)으로 돌아가고 안내가 뜬다', (await A.textContent('.reset-note')).includes('새로 시작') && await A.inputValue('#nameInput') === '');
@@ -750,7 +847,7 @@ try {
   await A.fill('#nameInput', '불주먹');
   await A.click('#nameForm button');
   await A.waitForSelector('.rank-card', { timeout: 30000 });
-  check('리셋 후 같은 이름으로 들어와도 스티커 0장 · 솔로 인턴부터', (await A.textContent('.rank-title')).includes('솔로 인턴') && (await stickers())['불주먹'] === 0);
+  check('리셋 후 같은 이름으로 들어와도 솔로력 0점 · 솔로 인턴부터', (await A.textContent('.rank-title')).includes('솔로 인턴') && (await scores())['불주먹'] === 0);
   // 꺼져 있던 휴대폰이 예전 기록으로 다시 붙으려 하면 첫 화면으로 보낸다
   const lateCtx = await T.browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'ko-KR', storageState: eState });
   const late = await lateCtx.newPage();
@@ -763,6 +860,32 @@ try {
   // 화면이 깨지지 않았는지(가로 스크롤)
   const of = await overflow(A, '#app > *');
   check('휴대폰 화면에 가로 넘침 없음', of.length === 0, of.join('; '));
+
+  // ───────── 11. 예전(v1, 스티커 개수) 저장값으로 열렸을 때 ─────────
+  step('11. 스티커 시절(v1) 저장값이 남은 TV 브라우저에서 새 버전을 열었을 때');
+  await boardBtn('불주먹', 10).click(); // 10점(예전 값으로 치면 스티커가 남아 있는 참가자)
+  await g(() => { window.__solo.G.started = true; window.__solo.sync(); });
+  const talkCustom = await g(() => window.__solo.itemsOf('talk').length);
+  await tv.evaluate(() => {
+    const s = JSON.parse(localStorage.getItem('solo-xmas-host-v2'));
+    const c = JSON.parse(localStorage.getItem('solo-xmas-content-v2'));
+    // 예전 버전이 남겼을 모양으로 되돌려 적는다: v1 · 스티커 수 · 패스 횟수 · 3/6/10장 기준 · 점수 없는 체크리스트
+    const old = { ...s, v: 1, players: s.players.map((p) => ({ id: p.id, key: p.key, name: p.name, stickers: 7, rank: 2, connected: true, pass: 1 })) };
+    localStorage.setItem('solo-xmas-host-v1', JSON.stringify(old));
+    localStorage.setItem('solo-xmas-content-v1', JSON.stringify({ check: '고깃집 혼밥\n혼자 여행 (당일치기 / 1박 이상)', talk: c.talk, bal: c.bal, ranks: [3, 6, 10], talkNeed: 3 }));
+    localStorage.removeItem('solo-xmas-host-v2');
+    localStorage.removeItem('solo-xmas-content-v2');
+  });
+  await tv.reload();
+  await tv.waitForFunction(() => window.__solo && window.__solo.G.players.filter((p) => p.connected).length === 1, null, { timeout: 60000 });
+  const mig = await g(() => ({ code: window.__solo.G.code, v: window.__solo.G.v, needs: window.__solo.ranks().map((r) => r.need).join('/'), players: window.__solo.G.players.map((p) => `${p.name}:${p.score}:${p.rank}`).join(), check: window.__solo.itemsOf('check').length, pts: window.__solo.checkPts().join(), talk: window.__solo.itemsOf('talk').length, need3: window.__solo.needFor(7), keys: Object.keys(localStorage).filter((k) => k.startsWith('solo-xmas-host') || k.startsWith('solo-xmas-content')).sort().join() }));
+  check('예전에 저장된 3 / 6 / 10 기준 대신 새 기본값 20 / 50 / 100점을 쓴다', mig.needs === '0/20/50/100', mig.needs);
+  check('체크리스트도 새 기본 문항 12개(문항별 점수)로 바뀐다', mig.check === 12 && mig.pts === '5,5,5,5,10,10,10,10,10,15,15,15', `${mig.check}개 ${mig.pts}`);
+  check('방 코드와 이미 입장한 참가자는 그대로(이름을 다시 묻지 않고 다시 붙는다), 점수는 0점부터', mig.code === code && mig.v === 2 && mig.players === '불주먹:0:0' && await A.locator('#nameForm').count() === 0, JSON.stringify(mig));
+  check('고쳐 둔 토크 카드·"인정!" 기준은 이어받는다', mig.talk === talkCustom && mig.need3 === 3, `${mig.talk}장 · 인정 기준 ${mig.need3}명`);
+  check('저장값은 새 키(v2)로만 남는다', mig.keys === 'solo-xmas-content-v2,solo-xmas-host-v2', mig.keys);
+  await A.waitForFunction(() => window.__play.online && window.__play.S && window.__play.S.you.score === 0, null, { timeout: 30000 });
+  check('휴대폰은 끊김 없이 0점 · 솔로 인턴으로 이어진다', (await A.textContent('.rank-stk')).replace(/\s+/g, ' ').trim() === '솔로력 0점' && (await A.textContent('.rank-title')).includes('솔로 인턴'));
 
   await T.finish();
 } catch (e) {
